@@ -1,0 +1,11 @@
+# Kişisel veriler (kullanıcıya özel, depoya girmez)
+afk_kayitlari.txt
+ayarlar.json
+
+# Derlenmiş dosyalar
+*.exe
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
