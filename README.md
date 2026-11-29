@@ -7,10 +7,12 @@ Bir pencerede tetik tuşuna (varsayılan: Enter) bastığında sayaç o pencerey
 ## Özellikler
 
 - Her zaman üstte duran, sürüklenebilir küçük pencere
+- Pencere kimliğine göre kilitlenme: sekme ya da başlık değişse de aynı pencere sayılır
 - Ayarlanabilir uyarı limiti, saydamlık, koyu/açık tema ve sesli uyarı
 - Tetik tuşunu değiştirebilme
 - AFK günlüğü: tarih filtresi, günlük özet, CSV'ye aktarma
 - Mola planlama ve geri sayım
+- Aynı anda tek kopya çalışır
 
 ## Çalıştırma
 
@@ -18,18 +20,44 @@ Python 3.14 ve Windows gerekir.
 
 ```powershell
 py -3.14 -m pip install -r requirements.txt
-py -3.14 deneme.py
+py -3.14 main.py
 ```
 
 ## Exe oluşturma
 
 ```powershell
 py -3.14 -m pip install pyinstaller
-py -3.14 -m PyInstaller --onefile --noconsole --name mer4t-timer deneme.py
+py -3.14 -m PyInstaller --onefile --noconsole --name mer4t-timer main.py
 ```
 
-Exe, `dist` klasöründe oluşur.
+Exe, `dist` klasöründe oluşur. Ayar ve günlük dosyaları exe'nin yanında tutulur.
+
+## Testler
+
+```powershell
+py -3.14 -m unittest discover -s tests
+```
+
+Arayüz testleri programı geçici bir klasörde açar; gerçek ayar ve günlük dosyalarına dokunmaz.
+
+## Proje yapısı
+
+| Dosya | Görevi |
+| --- | --- |
+| `main.py` | Başlatıcı (tek kopya kontrolü) |
+| `mer4t_timer/app.py` | Ana pencere ve sayaç mantığı |
+| `mer4t_timer/settings_window.py` | Ayarlar penceresi |
+| `mer4t_timer/log_window.py` | AFK günlüğü penceresi |
+| `mer4t_timer/break_window.py` | Mola penceresi |
+| `mer4t_timer/storage.py` | Ayar dosyası ve günlük (arayüzden bağımsız) |
+| `mer4t_timer/winutil.py` | Windows işlemleri |
+| `mer4t_timer/widgets.py` | Ortak arayüz parçaları |
+| `mer4t_timer/config.py` | Sabitler ve temalar |
 
 ## Veriler
 
-Ayarlar `ayarlar.json`, AFK günlüğü ise `afk_kayitlari.txt` dosyasında tutulur. Bu dosyalar kişiseldir ve depoya eklenmez.
+Ayarlar `ayarlar.json`, AFK günlüğü `afk_kayitlari.txt` dosyasında tutulur (her satır: `tarih|saat|saniye|pencere`). Bu dosyalar kişiseldir ve depoya eklenmez. Eski sürümlerin dosyalarıyla uyumludur.
+
+## Geçmiş
+
+`main` dalındaki ilk commit, `mer4tsayac-1.7.exe` içinden kurtarılan orijinal koddur.

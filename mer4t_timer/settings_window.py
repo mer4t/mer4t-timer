@@ -1,0 +1,190 @@
+"""Ayarlar penceresi."""
+import tkinter as tk
+from tkinter import messagebox
+
+import keyboard
+
+from .config import ALPHA_MAX, ALPHA_MIN, FONT, LIMIT_MAX, LIMIT_MIN
+from .widgets import action_button, labeled_slider, make_group, window_alive
+
+APP_NAME_MAX_LENGTH = 15
+IGNORED_KEYS = ("shift", "ctrl", "alt", "windows", "caps lock")
+
+
+def sound_label(enabled):
+    return "🔔 Ses Açık" if enabled else "🔕 Ses Kapalı"
+
+
+class SettingsWindowMixin:
+    def open_settings_window(self):
+        win = self.open_child_window("settings_win", "Ayarlar", 320, 740)
+        if win is None:
+            return
+        theme = self.theme
+        self._build_settings_name_group(theme)
+        self._build_settings_tracking_group(theme)
+        self._build_settings_appearance_group(theme)
+        self._build_settings_sound_group(theme)
+        self._build_settings_key_group(theme)
+
+    def _build_settings_name_group(self, theme):
+        group = make_group(self.settings_win, "Uygulama Kimliği", theme, pady=15)
+
+        name_entry = tk.Entry(
+            group,
+            justify="center",
+            font=(FONT, 10),
+            bg=theme["btn"],
+            fg=theme["fg"],
+            bd=0,
+            insertbackground=theme["fg"],
+        )
+        name_entry.insert(0, self.settings.app_name)
+        name_entry.pack(pady=10, fill="x", ipady=3)
+
+        def save_name():
+            new_name = name_entry.get()
+            if len(new_name) > APP_NAME_MAX_LENGTH:
+                messagebox.showwarning("Hata", f"Maksimum {APP_NAME_MAX_LENGTH} karakter!")
+                return
+            if not new_name.strip():
+                messagebox.showwarning("Hata", "İsim boş olamaz!")
+                return
+            self.settings.app_name = new_name
+            self.lbl_title.config(text=new_name)
+            self.root.title(new_name)
+            self.save_settings()
+            self.settings_win.destroy()
+
+        action_button(group, "İsmi Kaydet", save_name, theme, pady=5).pack(fill="x")
+
+    def _build_settings_tracking_group(self, theme):
+        group = make_group(self.settings_win, "Takip Ayarları", theme, pady=5)
+
+        limit_slider = labeled_slider(
+            group, theme, "Uyarı Limiti (Saniye)",
+            from_=LIMIT_MIN, to=LIMIT_MAX,
+            value=self.settings.warning_limit,
+            fmt=str,
+            parse=lambda raw: int(float(raw)),
+        )
+        limit_slider.pack(fill="x", pady=(5, 10))
+
+        def save_limit():
+            self.settings.warning_limit = int(limit_slider.get())
+            self.progress.config(maximum=self.settings.warning_limit)
+            self.save_settings()
+            self.settings_win.destroy()
+
+        action_button(group, "Limiti Uygula", save_limit, theme, pady=5).pack(fill="x")
+
+    def _build_settings_appearance_group(self, theme):
+        group = make_group(self.settings_win, "Görünüm", theme, pady=15)
+
+        def apply_alpha(raw):
+            # Saydamlık kaydırıldıkça anında uygulanır
+            val = float(raw)
+            self.settings.alpha_val = val
+            self.root.attributes("-alpha", val)
+            return val
+
+        alpha_slider = labeled_slider(
+            group, theme, "Pencere Saydamlığı",
+            from_=ALPHA_MIN, to=ALPHA_MAX, resolution=0.05,
+            value=self.settings.alpha_val,
+            fmt=lambda v: f"{v:.2f}",
+            parse=apply_alpha,
+        )
+        alpha_slider.pack(fill="x", pady=(5, 15))
+
+        def apply_theme():
+            self.toggle_theme()
+            self.save_settings()
+            self.settings_win.destroy()
+
+        action_button(group, "🌍 Tema Değiştir", apply_theme, theme, pady=8).pack(fill="x")
+
+    def _build_settings_sound_group(self, theme):
+        group = make_group(self.settings_win, "Ses Ayarları", theme, pady=5)
+        self.btn_sound_toggle = action_button(
+            group, sound_label(self.settings.sound_enabled), self.toggle_sound, theme, pady=8,
+        )
+        self.btn_sound_toggle.pack(fill="x")
+
+    def toggle_sound(self):
+        self.settings.sound_enabled = not self.settings.sound_enabled
+        if window_alive(getattr(self, "btn_sound_toggle", None)):
+            self.btn_sound_toggle.config(text=sound_label(self.settings.sound_enabled))
+        self.save_settings()
+
+    def _build_settings_key_group(self, theme):
+        group = make_group(self.settings_win, "Tetik Tuş", theme, pady=5)
+
+        info_row = tk.Frame(group, bg=theme["bg"])
+        info_row.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            info_row, text="Mevcut tuş:",
+            font=(FONT, 8), bg=theme["bg"], fg="#888",
+        ).pack(side="left")
+
+        self.lbl_current_key = tk.Label(
+            info_row,
+            text=self.settings.trigger_key.upper(),
+            font=("Consolas", 10, "bold"),
+            bg=theme["btn"], fg="#00cc44",
+            padx=8, pady=2,
+        )
+        self.lbl_current_key.pack(side="left", padx=(6, 0))
+
+        self.btn_listen_key = action_button(group, "🎹 Tuşu Dinle", self._start_key_listen, theme, pady=6)
+        self.btn_listen_key.pack(fill="x")
+
+        self.lbl_key_hint = tk.Label(
+            group,
+            text="Butona bas, ardından istediğin tuşa bas.",
+            font=(FONT, 7),
+            bg=theme["bg"], fg="#555",
+        )
+        self.lbl_key_hint.pack(pady=(4, 0))
+
+    def _start_key_listen(self):
+        self.btn_listen_key.config(text="⌨️ Bekleniyor...", bg="#1a4d1a")
+        self.lbl_key_hint.config(text="Şimdi bir tuşa bas...", fg="#ffbb00")
+        self.settings_win.after(100, self._capture_next_key)
+
+    def _capture_next_key(self):
+        captured = []
+
+        def on_key(event):
+            # keyboard thread'inde çalışır: sadece listeye ekler, arayüze dokunmaz
+            if event.name not in IGNORED_KEYS:
+                captured.append(event.name)
+                return False
+
+        hook = keyboard.on_press(on_key)
+
+        def poll():
+            if captured:
+                keyboard.unhook(hook)
+                self._apply_trigger_key(captured[0])
+            elif window_alive(self.btn_listen_key):
+                self.settings_win.after(100, poll)
+            else:
+                keyboard.unhook(hook)  # Pencere kapatıldı: dinlemeyi bırak
+
+        self.settings_win.after(100, poll)
+
+    def _apply_trigger_key(self, new_key):
+        keyboard.unhook(self._key_hook)
+        self.settings.trigger_key = new_key
+        self._key_hook = self._hook_trigger_key()
+        self.save_settings()
+        if window_alive(getattr(self, "lbl_current_key", None)):
+            self.lbl_current_key.config(text=self.settings.trigger_key.upper())
+        if window_alive(getattr(self, "btn_listen_key", None)):
+            self.btn_listen_key.config(text="🎹 Tuşu Dinle", bg=self.theme["btn"])
+        if window_alive(getattr(self, "lbl_key_hint", None)):
+            self.lbl_key_hint.config(
+                text=f"✓ Kaydedildi: {self.settings.trigger_key.upper()}", fg="#00cc44",
+            )
