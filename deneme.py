@@ -10,6 +10,7 @@ import os
 import json
 import queue
 import logging
+import sys
 
 # ---------------------------------------------------------------------------
 # Sabitler
@@ -25,26 +26,38 @@ QUEUE_POLL_INTERVAL_MS = 100
 CLOCK_TICK_INTERVAL_MS = 1000
 APP_VERSION = "2.0"
 
+# Ayar ve günlük dosyaları, program nereden açılırsa açılsın
+# programın (exe ya da .py) bulunduğu klasörde tutulur.
+if getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(sys.executable)
+else:
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
 logging.basicConfig(
     level=logging.WARNING,
     format="%(asctime)s [%(levelname)s] %(message)s",
 )
 
 
-def get_active_window_title() -> str:
+def get_active_window():
+    """Ön plandaki pencerenin (kimlik, başlık) bilgisini döndürür."""
     try:
-        window = win32gui.GetForegroundWindow()
-        return win32gui.GetWindowText(window)
+        hwnd = win32gui.GetForegroundWindow()
+        return hwnd, win32gui.GetWindowText(hwnd)
     except Exception as e:
-        logging.warning(f"Could not get active window title: {e}")
-        return "Bilinmeyen Pencere"
+        logging.warning(f"Could not get active window: {e}")
+        return None, "Bilinmeyen Pencere"
+
+
+def shorten(text, limit=25):
+    return text[:limit] + ("..." if len(text) > limit else "")
 
 
 class UltimateAFKTracker:
     def __init__(self):
         self.root = tk.Tk()
-        self.settings_file = "ayarlar.json"
-        self.log_file = "afk_kayitlari.txt"
+        self.settings_file = os.path.join(APP_DIR, "ayarlar.json")
+        self.log_file = os.path.join(APP_DIR, "afk_kayitlari.txt")
         self._event_queue = queue.Queue()
 
         self.themes = {
@@ -84,7 +97,8 @@ class UltimateAFKTracker:
         self.counter = 0
         self.enter_count = 0
         self.is_running = False
-        self.target_window = None
+        self.target_hwnd = None      # Kilitli pencerenin kimliği
+        self.target_window = None    # Kilitli pencerenin başlığı (gösterim ve günlük için)
         self.break_active = False
         self.break_start_time = None
         self.break_end_time = None
@@ -388,10 +402,14 @@ class UltimateAFKTracker:
         while not self._event_queue.empty():
             try:
                 event, *args = self._event_queue.get_nowait()
-                if event == "show_warning":
-                    messagebox.showwarning(*args)
+                if event == "trigger":
+                    self._process_trigger(*args)
+                # Uyarı pencereleri ayrı bir çağrıda açılır; böylece pencere
+                # açıkken kuyruk (tuş basışları) işlenmeye devam eder.
+                elif event == "show_warning":
+                    self.root.after(0, lambda a=args: messagebox.showwarning(*a))
                 elif event == "show_info":
-                    messagebox.showinfo(*args)
+                    self.root.after(0, lambda a=args: messagebox.showinfo(*a))
             except Exception as e:
                 logging.warning(f"Queue poll error: {e}")
         self.root.after(QUEUE_POLL_INTERVAL_MS, self._poll_queue)
@@ -400,24 +418,43 @@ class UltimateAFKTracker:
     # Sayaç mantığı
     # -----------------------------------------------------------------------
     def handle_enter(self, event):
-        current_window = get_active_window_title()
+        # Bu fonksiyon keyboard kütüphanesinin kendi thread'inde çalışır.
+        # Tkinter thread-safe olmadığı için burada arayüze dokunulmaz;
+        # basış anındaki pencere alınıp ana thread'e iletilir.
+        hwnd, title = get_active_window()
+        self._event_queue.put(("trigger", hwnd, title))
 
-        if not self.is_running and self.target_window is None:
-            self.target_window = current_window
+    def _process_trigger(self, hwnd, title):
+        if hwnd is None:
+            return
+
+        # Kilitli pencere kapatılmışsa kilidi kaldır; sonraki basış yeni pencereye kilitlenir.
+        if self.target_hwnd is not None and not win32gui.IsWindow(self.target_hwnd):
+            self.target_hwnd = None
+            self.target_window = None
+            self.is_running = False
+
+        if not self.is_running and self.target_hwnd is None:
+            self.target_hwnd = hwnd
+            self.target_window = title
             self.is_running = True
-            display_name = current_window[:25] + ("..." if len(current_window) > 25 else "")
-            self.lbl_target.config(text=f"Kilitli: {display_name}", fg="#888")
+            self._show_target_label()
             self.btn_pause.config(text="⏸")
             self.update_ui_state()
             return
 
-        if current_window == self.target_window and self.is_running:
+        # Başlık değişse bile (sekme, kaydedilmemiş dosya vb.) aynı pencere sayılır.
+        if hwnd == self.target_hwnd and self.is_running:
+            self.target_window = title
             if self.counter >= self.warning_limit:
                 self.log_to_file(self.counter)
             self.counter = 0
             self.enter_count += 1
             self.update_ui_state()
             self.update_stats()
+
+    def _show_target_label(self):
+        self.lbl_target.config(text=f"Kilitli: {shorten(self.target_window or '')}", fg="#888")
 
     def update_clock(self):
         if self.is_running and not self.break_active:
@@ -439,7 +476,7 @@ class UltimateAFKTracker:
         self.root.after(CLOCK_TICK_INTERVAL_MS, self.update_clock)
 
     def update_ui_state(self):
-        if not self.is_running and self.target_window is None:
+        if not self.is_running and self.target_hwnd is None:
             self.lbl_counter.config(text="ENTER")
             return
 
@@ -499,7 +536,8 @@ class UltimateAFKTracker:
         try:
             with open(self.log_file, "r", encoding="utf-8") as f:
                 for line in f:
-                    parts = line.strip().split("|")
+                    # En fazla 3 kez bölünür: pencere başlığında "|" olsa da kayıt bozulmaz.
+                    parts = line.strip().split("|", 3)
                     if len(parts) == 4 and parts[0] == today:
                         count += 1
         except Exception as e:
@@ -510,9 +548,11 @@ class UltimateAFKTracker:
         now = datetime.now()
         date_str = now.strftime("%d.%m.%Y")
         time_str = now.strftime("%H:%M:%S")
+        # Başlıktaki satır sonları kayıt formatını bozmasın
+        window_title = (self.target_window or "").replace("\r", " ").replace("\n", " ")
         try:
             with open(self.log_file, "a", encoding="utf-8") as f:
-                f.write(f"{date_str}|{time_str}|{seconds}|{self.target_window}\n")
+                f.write(f"{date_str}|{time_str}|{seconds}|{window_title}\n")
         except Exception as e:
             logging.warning(f"Could not write to log file: {e}")
         self.update_stats()
@@ -550,11 +590,12 @@ class UltimateAFKTracker:
             self.root.destroy()
 
     def toggle_running(self):
-        if self.target_window:
+        if self.target_hwnd is not None:
             self.is_running = not self.is_running
             self.btn_pause.config(text="▶" if not self.is_running else "⏸")
 
     def reset_target_window(self):
+        self.target_hwnd = None
         self.target_window = None
         self.is_running = False
         self.counter = 0
@@ -578,9 +619,8 @@ class UltimateAFKTracker:
 
         self.update_ui_state()
         self.update_stats()
-        if self.target_window:
-            display_name = self.target_window[:25] + ("..." if len(self.target_window) > 25 else "")
-            self.lbl_target.config(text=f"Kilitli: {display_name}", fg="#888")
+        if self.target_hwnd is not None:
+            self._show_target_label()
             self.btn_pause.config(text="⏸" if self.is_running else "▶")
 
     def start_move(self, event):
@@ -896,7 +936,7 @@ class UltimateAFKTracker:
         try:
             with open(self.log_file, "r", encoding="utf-8") as f:
                 for line in f:
-                    parts = line.strip().split("|")
+                    parts = line.strip().split("|", 3)
                     if len(parts) == 4:
                         records.append(parts)
         except Exception as e:
@@ -992,9 +1032,15 @@ class UltimateAFKTracker:
             filter_frame, textvariable=month_var,
             values=[str(i).zfill(2) for i in range(1, 13)], **combo_opts,
         ).pack(side="left", padx=2)
+        # Yıl listesi: günlükteki yıllar + içinde bulunulan yıl
+        years = {today.strftime("%Y")}
+        for parts in self._read_all_log_records():
+            date_parts = parts[0].split(".")
+            if len(date_parts) == 3:
+                years.add(date_parts[2])
         ttk.Combobox(
             filter_frame, textvariable=year_var,
-            values=["2024", "2025", "2026"], **combo_opts,
+            values=sorted(years), **combo_opts,
         ).pack(side="left", padx=2)
 
         def show_all():
