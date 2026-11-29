@@ -3,9 +3,11 @@ from tkinter import ttk, messagebox
 import threading
 import keyboard
 from datetime import datetime, timedelta
-import time
 import winsound
+import win32api
+import win32event
 import win32gui
+import winerror
 import os
 import json
 import queue
@@ -70,6 +72,8 @@ class UltimateAFKTracker:
                 "tree_fg": "#ffffff",
                 "tree_sel": "#444444",
                 "tree_alt": "#222222",
+                "today_bg": "#1a3a1a",
+                "today_fg": "#00cc44",
             },
             "light": {
                 "bg": "#f0f0f0",
@@ -80,6 +84,8 @@ class UltimateAFKTracker:
                 "tree_fg": "#000000",
                 "tree_sel": "#d0d0d0",
                 "tree_alt": "#f9f9f9",
+                "today_bg": "#d4f5dc",
+                "today_fg": "#006622",
             },
         }
 
@@ -115,8 +121,12 @@ class UltimateAFKTracker:
         self.build_ui()
         self.update_stats()
 
-        self._key_hook = keyboard.on_press_key(self.trigger_key, self.handle_enter)
-        threading.Thread(target=self.break_monitor, daemon=True).start()
+        try:
+            self._key_hook = keyboard.on_press_key(self.trigger_key, self.handle_enter)
+        except ValueError:
+            logging.warning(f"Invalid trigger key {self.trigger_key!r}, falling back to 'enter'")
+            self.trigger_key = "enter"
+            self._key_hook = keyboard.on_press_key(self.trigger_key, self.handle_enter)
 
         self._poll_queue()
         self.update_clock()
@@ -141,7 +151,7 @@ class UltimateAFKTracker:
                     data = json.load(f)
                 self.app_name = data.get("app_name", self.app_name)
                 self.warning_limit = data.get("warning_limit", self.warning_limit)
-                self.alpha_val = float(data.get("alpha_val", self.alpha_val))
+                self.alpha_val = data.get("alpha_val", self.alpha_val)
                 self.current_theme = data.get("current_theme", self.current_theme)
                 self.last_x = data.get("last_x", None)
                 self.last_y = data.get("last_y", WINDOW_DEFAULT_Y)
@@ -149,6 +159,30 @@ class UltimateAFKTracker:
                 self.trigger_key = data.get("trigger_key", "enter")
             except Exception as e:
                 logging.warning(f"Settings could not be loaded: {e}")
+        self._validate_settings()
+
+    def _validate_settings(self):
+        """Ayar dosyasından gelen değerleri kontrol eder; geçersiz olanı varsayılana döndürür."""
+        if self.current_theme not in self.themes:
+            self.current_theme = "dark"
+        try:
+            self.warning_limit = min(max(int(self.warning_limit), 10), 120)
+        except (TypeError, ValueError):
+            self.warning_limit = 50
+        try:
+            self.alpha_val = min(max(float(self.alpha_val), 0.3), 1.0)
+        except (TypeError, ValueError):
+            self.alpha_val = 1.0
+        if not isinstance(self.app_name, str) or not self.app_name.strip():
+            self.app_name = f"Sayaç {APP_VERSION}"
+        self.sound_enabled = bool(self.sound_enabled)
+        if not isinstance(self.trigger_key, str) or not self.trigger_key.strip():
+            self.trigger_key = "enter"
+        try:
+            self.last_x = None if self.last_x is None else int(self.last_x)
+            self.last_y = int(self.last_y)
+        except (TypeError, ValueError):
+            self.last_x, self.last_y = None, WINDOW_DEFAULT_Y
 
     def save_settings(self):
         try:
@@ -168,6 +202,9 @@ class UltimateAFKTracker:
             logging.warning(f"Settings could not be saved: {e}")
 
     def apply_initial_position(self):
+        if self.last_x is not None and not self._is_on_screen(self.last_x, self.last_y):
+            # Kayıtlı konum artık ekranda değil (ör. ikinci monitör çıkarıldı)
+            self.last_x, self.last_y = None, WINDOW_DEFAULT_Y
         if self.last_x is None:
             screen_width = self.root.winfo_screenwidth()
             x = (screen_width // 2) - (WINDOW_WIDTH // 2)
@@ -175,6 +212,23 @@ class UltimateAFKTracker:
         else:
             x, y = self.last_x, self.last_y
         self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}+{x}+{y}")
+
+    @staticmethod
+    def _is_on_screen(x, y):
+        """Pencerenin tutma yerinin tüm monitörleri kapsayan alanda olup olmadığını kontrol eder."""
+        try:
+            left = win32api.GetSystemMetrics(76)    # SM_XVIRTUALSCREEN
+            top = win32api.GetSystemMetrics(77)     # SM_YVIRTUALSCREEN
+            width = win32api.GetSystemMetrics(78)   # SM_CXVIRTUALSCREEN
+            height = win32api.GetSystemMetrics(79)  # SM_CYVIRTUALSCREEN
+        except Exception:
+            return True
+        return (left - WINDOW_WIDTH + 40 <= x <= left + width - 40
+                and top <= y <= top + height - 40)
+
+    @staticmethod
+    def _window_alive(win):
+        return win is not None and win.winfo_exists()
 
     def center_window(self, win, width, height):
         win.withdraw()
@@ -437,6 +491,7 @@ class UltimateAFKTracker:
 
         # Kilitli pencere kapatılmışsa kilidi kaldır; sonraki basış yeni pencereye kilitlenir.
         if self.target_hwnd is not None and not win32gui.IsWindow(self.target_hwnd):
+            self._log_pending_afk()
             self.target_hwnd = None
             self.target_window = None
             self.is_running = False
@@ -460,10 +515,17 @@ class UltimateAFKTracker:
             self.update_ui_state()
             self.update_stats()
 
+    def _log_pending_afk(self):
+        """Limiti aşmış bir AFK süresi varsa kaybolmadan günlüğe yazar ve sayacı sıfırlar."""
+        if self.target_hwnd is not None and self.counter >= self.warning_limit:
+            self.log_to_file(self.counter)
+            self.counter = 0
+
     def _show_target_label(self):
         self.lbl_target.config(text=f"Kilitli: {shorten(self.target_window or '')}", fg="#888")
 
     def update_clock(self):
+        self._check_break()
         if self.is_running and not self.break_active:
             self.counter += 1
             self.update_ui_state()
@@ -581,26 +643,24 @@ class UltimateAFKTracker:
             logging.warning(f"Could not write to log file: {e}")
         self.update_stats()
 
-    def break_monitor(self):
-        while True:
-            # Mola başlangıç zamanı geldiyse molayı başlat
-            if (self.break_start_time and
-                    datetime.now() >= self.break_start_time and
-                    not self.break_active):
+    def _check_break(self):
+        # Eskiden ayrı bir thread'de çalışıyordu; artık her saniye ana thread'de
+        # kontrol ediliyor, böylece mola durumu iki thread arasında çakışmıyor.
+        now = datetime.now()
+        # Mola başlangıç zamanı geldiyse molayı başlat
+        if self.break_start_time and now >= self.break_start_time and not self.break_active:
+            self._log_pending_afk()
+            self.break_active = True
+            self.session_break_count += 1
+            self.break_end_time = now + timedelta(minutes=self.break_duration_minutes)
+            self._event_queue.put(("show_info", "Mola", "Vakit geldi, keyifli bir mola dilerim!"))
 
-                self.break_active = True
-                self.session_break_count += 1
-                self.break_end_time = datetime.now() + timedelta(minutes=self.break_duration_minutes)
-                self._event_queue.put(("show_info", "Mola", "Vakit geldi, keyifli bir mola dilerim!"))
-
-            if (self.break_active and
-                    self.break_end_time and
-                    datetime.now() >= self.break_end_time):
-
-                self.break_active = False
-                self.break_start_time = None
-                self._event_queue.put(("show_info", "Mola", "Mola süreniz doldu, tekrar hoş geldiniz!"))
-            time.sleep(1)
+        if self.break_active and self.break_end_time and now >= self.break_end_time:
+            self.break_active = False
+            self.break_start_time = None
+            self.counter = 0  # Moladan dönüş AFK sayılmasın
+            self.update_ui_state()
+            self._event_queue.put(("show_info", "Mola", "Mola süreniz doldu, tekrar hoş geldiniz!"))
 
     # -----------------------------------------------------------------------
     # Pencere kontrolleri
@@ -610,15 +670,20 @@ class UltimateAFKTracker:
             "Çıkış",
             "Uygulamayı kapatmak ve bizden ayrılmak istediğinize emin misiniz? Sizi tekrar görmek isteriz!",
         ):
+            self._log_pending_afk()
             self.save_settings()
             self.root.destroy()
 
     def toggle_running(self):
         if self.target_hwnd is not None:
+            if self.is_running:
+                self._log_pending_afk()
             self.is_running = not self.is_running
             self.btn_pause.config(text="▶" if not self.is_running else "⏸")
+            self.update_ui_state()
 
     def reset_target_window(self):
+        self._log_pending_afk()
         self.target_hwnd = None
         self.target_window = None
         self.is_running = False
@@ -637,9 +702,20 @@ class UltimateAFKTracker:
         self.apply_theme_to_all()
 
     def apply_theme_to_all(self):
+        # Açık günlük/mola pencereleri eski temada kalmasın: kapatılıp yeniden açılır
+        reopen_log = self._window_alive(self.log_win)
+        reopen_break = self._window_alive(self.mola_win)
+        for win in (self.log_win, self.mola_win):
+            if self._window_alive(win):
+                win.destroy()
+
         self.main_frame.destroy()
         self.setup_styles()
         self.build_ui()
+        if reopen_log:
+            self.show_afk_log_window()
+        if reopen_break:
+            self.open_break_window()
 
         self.update_ui_state()
         self.update_stats()
@@ -1084,7 +1160,7 @@ class UltimateAFKTracker:
         ).pack(side="left", padx=10)
 
         for var in (day_var, month_var, year_var):
-            var.trace("w", refresh_detail)
+            var.trace_add("write", refresh_detail)
 
         refresh_detail()
 
@@ -1168,7 +1244,7 @@ class UltimateAFKTracker:
         summary_tree.column("toplam_dk", width=130, anchor="center")
         summary_tree.column("en_uzun_sn", width=120, anchor="center")
         summary_tree.tag_configure("alt_row", background=theme["tree_alt"])
-        summary_tree.tag_configure("today_row", background="#1a3a1a", foreground="#00cc44")
+        summary_tree.tag_configure("today_row", background=theme["today_bg"], foreground=theme["today_fg"])
 
         sum_scrollbar = ttk.Scrollbar(
             summary_tree_frame, orient="vertical", command=summary_tree.yview,
@@ -1396,5 +1472,20 @@ class UltimateAFKTracker:
         ).pack(pady=(5, 8))
 
 
+def acquire_single_instance_lock():
+    """Program zaten açıksa None döner. Dönen kilit, program açık kaldıkça saklanmalıdır."""
+    mutex = win32event.CreateMutex(None, False, "mer4t-timer-tek-kopya")
+    if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+        return None
+    return mutex
+
+
 if __name__ == "__main__":
-    app = UltimateAFKTracker()
+    _instance_lock = acquire_single_instance_lock()
+    if _instance_lock is None:
+        _root = tk.Tk()
+        _root.withdraw()
+        messagebox.showinfo("Sayaç", "Program zaten açık.")
+        _root.destroy()
+    else:
+        app = UltimateAFKTracker()
