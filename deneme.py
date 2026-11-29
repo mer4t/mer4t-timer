@@ -104,10 +104,16 @@ class UltimateAFKTracker:
         self.break_end_time = None
         self.break_duration_minutes = 10
         self.session_break_count = 0
+        self._today_cache = None     # (tarih, bugünkü AFK sayısı): her seferinde dosya okunmasın
+
+        # Bip sesi tek bir arka plan thread'inde çalınır (her saniye yeni thread açılmaz)
+        self._beep_queue = queue.Queue(maxsize=1)
+        threading.Thread(target=self._beep_worker, daemon=True).start()
 
         self.apply_initial_position()
         self.setup_styles()
         self.build_ui()
+        self.update_stats()
 
         self._key_hook = keyboard.on_press_key(self.trigger_key, self.handle_enter)
         threading.Thread(target=self.break_monitor, daemon=True).start()
@@ -309,6 +315,7 @@ class UltimateAFKTracker:
         self.drag_handle.pack(side="right", padx=2)
         self.drag_handle.bind("<Button-1>", self.start_move)
         self.drag_handle.bind("<B1-Motion>", self.do_move)
+        self.drag_handle.bind("<ButtonRelease-1>", self.end_move)
 
     def _build_counter_area(self):
         theme = self.themes[self.current_theme]
@@ -462,10 +469,10 @@ class UltimateAFKTracker:
             self.update_ui_state()
             if self.counter >= self.warning_limit:
                 if self.sound_enabled:
-                    threading.Thread(
-                        target=lambda: winsound.Beep(WARNING_BEEP_FREQ, WARNING_BEEP_DURATION),
-                        daemon=True,
-                    ).start()
+                    try:
+                        self._beep_queue.put_nowait(True)
+                    except queue.Full:
+                        pass  # Önceki bip hâlâ çalıyor
                 if self.counter == self.warning_limit:
                     self._event_queue.put((
                         "show_warning",
@@ -474,6 +481,14 @@ class UltimateAFKTracker:
                     ))
         self.update_title_bar()
         self.root.after(CLOCK_TICK_INTERVAL_MS, self.update_clock)
+
+    def _beep_worker(self):
+        while True:
+            self._beep_queue.get()
+            try:
+                winsound.Beep(WARNING_BEEP_FREQ, WARNING_BEEP_DURATION)
+            except RuntimeError as e:
+                logging.warning(f"Beep failed: {e}")
 
     def update_ui_state(self):
         if not self.is_running and self.target_hwnd is None:
@@ -530,6 +545,13 @@ class UltimateAFKTracker:
 
     def _count_today_afk(self) -> int:
         today = datetime.now().strftime("%d.%m.%Y")
+        if self._today_cache is not None and self._today_cache[0] == today:
+            return self._today_cache[1]
+        count = self._count_afk_in_file(today)
+        self._today_cache = (today, count)
+        return count
+
+    def _count_afk_in_file(self, today) -> int:
         count = 0
         if not os.path.exists(self.log_file):
             return 0
@@ -553,6 +575,8 @@ class UltimateAFKTracker:
         try:
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(f"{date_str}|{time_str}|{seconds}|{window_title}\n")
+            if self._today_cache is not None and self._today_cache[0] == date_str:
+                self._today_cache = (date_str, self._today_cache[1] + 1)
         except Exception as e:
             logging.warning(f"Could not write to log file: {e}")
         self.update_stats()
@@ -631,6 +655,9 @@ class UltimateAFKTracker:
         x = self.root.winfo_x() + (event.x - self._drag_start_x)
         y = self.root.winfo_y() + (event.y - self._drag_start_y)
         self.root.geometry(f"+{x}+{y}")
+
+    def end_move(self, event):
+        # Konum, sürükleme bitince bir kez kaydedilir (her fare hareketinde değil)
         self.save_settings()
 
     # -----------------------------------------------------------------------
@@ -1071,6 +1098,8 @@ class UltimateAFKTracker:
                         os.remove(self.log_file)
                     except Exception as e:
                         logging.warning(f"Could not remove log file: {e}")
+                self._today_cache = None
+                self.update_stats()
                 refresh_detail()
                 refresh_summary()
                 messagebox.showinfo("Bilgi", "Kayıt geçmişiniz tertemiz edildi.")
