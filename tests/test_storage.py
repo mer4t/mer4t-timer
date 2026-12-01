@@ -156,7 +156,7 @@ class SettingsTests(unittest.TestCase):
         s.save(self.path)
         with open(self.path, encoding="utf-8") as f:
             # Eski değerler korunur; yeni sürüm sadece boyut ayarını ekler
-            self.assertEqual(json.load(f), {**old, "scale": 1.0})
+            self.assertEqual(json.load(f), {**old, "scale": 1.0, "lock_precision": "field"})
 
     def test_scale_is_clamped(self):
         self.write({"scale": 10})

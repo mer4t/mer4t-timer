@@ -4,6 +4,7 @@ import os
 import queue
 import threading
 import tkinter as tk
+from dataclasses import replace
 from datetime import datetime, timedelta
 from tkinter import messagebox, ttk
 
@@ -18,7 +19,9 @@ from .config import (
     WARNING_BEEP_DURATION, WARNING_BEEP_FREQ, WINDOW_DEFAULT_Y, data_dir,
     legacy_dir,
 )
+from .focus_reader import FocusReader
 from .log_window import LogWindowMixin
+from .place import places_match
 from .scaling import ScalingMixin, window_size
 from .settings_window import SettingsWindowMixin
 from .storage import AfkLog, Settings, prepare_data_dir
@@ -57,8 +60,7 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         self.counter = 0
         self.enter_count = 0
         self.is_running = False
-        self.target_hwnd = None      # Kilitli pencerenin kimliği
-        self.target_window = None    # Kilitli pencerenin başlığı (gösterim ve günlük için)
+        self.target_place = None     # Kilitlenilen yer: pencere + başlık + yazı kutusu
         self.break_active = False
         self.break_start_time = None
         self.break_end_time = None
@@ -74,12 +76,23 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         self.build_ui()
         self.update_stats()
 
+        # Yazı kutusu bilgisi klavye thread'ini yavaşlatmamak için ayrı thread'de okunur
+        self._focus_reader = FocusReader(lambda place: self._event_queue.put(("trigger", place)))
         self._key_hook = self._hook_trigger_key()
         self._poll_queue()
         self.update_clock()
 
     def run(self):
         self.root.mainloop()
+
+    @property
+    def target_hwnd(self):
+        return self.target_place.hwnd if self.target_place else None
+
+    @property
+    def target_window(self):
+        """Kilitli yerin başlığı (gösterim ve günlük için)."""
+        return self.target_place.title if self.target_place else None
 
     @property
     def theme(self):
@@ -119,6 +132,7 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         if win != self.root:
             win.transient(self.root)
         win.update_idletasks()
+        height = min(height, win.winfo_screenheight() - 80)  # Küçük ekranlarda taşmasın
         x = (win.winfo_screenwidth() // 2) - (width // 2)
         y = (win.winfo_screenheight() // 2) - (height // 2)
         win.geometry(f"{width}x{height}+{x}+{y}")
@@ -360,32 +374,32 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         # Bu fonksiyon keyboard kütüphanesinin kendi thread'inde çalışır.
         # Tkinter thread-safe olmadığı için burada arayüze dokunulmaz;
         # basış anındaki pencere alınıp ana thread'e iletilir.
+        # Basış anındaki pencere alınır; yazı kutusu bilgisi FocusReader thread'inde okunur.
         hwnd, title = winutil.get_active_window()
-        self._event_queue.put(("trigger", hwnd, title))
+        self._focus_reader.submit(hwnd, title, need_field=True)
 
-    def _process_trigger(self, hwnd, title):
-        if hwnd is None:
+    def _process_trigger(self, place):
+        if place is None:
             return
 
-        # Kilitli pencere kapatılmışsa kilidi kaldır; sonraki basış yeni pencereye kilitlenir.
-        if self.target_hwnd is not None and not winutil.window_exists(self.target_hwnd):
+        # Kilitli pencere kapatılmışsa kilidi kaldır; sonraki basış yeni yere kilitlenir.
+        if self.target_place is not None and not winutil.window_exists(self.target_place.hwnd):
             self._log_pending_afk()
-            self.target_hwnd = None
-            self.target_window = None
+            self.target_place = None
             self.is_running = False
 
-        if not self.is_running and self.target_hwnd is None:
-            self.target_hwnd = hwnd
-            self.target_window = title
+        if not self.is_running and self.target_place is None:
+            self.target_place = place
             self.is_running = True
             self._show_target_label()
             self.btn_pause.config(text="⏸")
             self.update_ui_state()
             return
 
-        # Başlık değişse bile (sekme, kaydedilmemiş dosya vb.) aynı pencere sayılır.
-        if hwnd == self.target_hwnd and self.is_running:
-            self.target_window = title
+        # Sadece kilitlenilen yerdeki basış sayılır (kilit hassasiyeti ayarına göre:
+        # pencere / sekme / yazı kutusu). Bildirim sayacı gibi başlık değişiklikleri sorun olmaz.
+        if self.is_running and places_match(self.target_place, place, self.settings.lock_precision):
+            self.target_place = replace(self.target_place, title=place.title)
             if self.counter >= self.settings.warning_limit:
                 self.log_afk(self.counter)
             self.counter = 0
@@ -524,8 +538,7 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
 
     def reset_target_window(self):
         self._log_pending_afk()
-        self.target_hwnd = None
-        self.target_window = None
+        self.target_place = None
         self.is_running = False
         self.counter = 0
         self.enter_count = 0

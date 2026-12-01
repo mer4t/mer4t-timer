@@ -5,10 +5,16 @@ from tkinter import messagebox
 import keyboard
 
 from .config import ALPHA_MAX, ALPHA_MIN, FONT, LIMIT_MAX, LIMIT_MIN
+from .place import PRECISION_LABELS, PRECISIONS
 from .widgets import action_button, labeled_slider, make_group, window_alive
 
 APP_NAME_MAX_LENGTH = 15
 IGNORED_KEYS = ("shift", "ctrl", "alt", "windows", "caps lock")
+PRECISION_HINTS = {
+    "window": "Pencerenin her yerindeki Enter sayılır.",
+    "tab": "Sadece aynı sekme / sohbet / kanaldaki Enter sayılır.",
+    "field": "Sadece ilk Enter'a basılan yazı kutusu sayılır.",
+}
 
 
 def sound_label(enabled):
@@ -17,7 +23,7 @@ def sound_label(enabled):
 
 class SettingsWindowMixin:
     def open_settings_window(self):
-        win = self.open_child_window("settings_win", "Ayarlar", 320, 740)
+        win = self.open_child_window("settings_win", "Ayarlar", 320, 830)
         if win is None:
             return
         theme = self.theme
@@ -77,6 +83,40 @@ class SettingsWindowMixin:
             self.settings_win.destroy()
 
         action_button(group, "Limiti Uygula", save_limit, theme, pady=5).pack(fill="x")
+        self._build_precision_selector(group, theme)
+
+    def _build_precision_selector(self, group, theme):
+        tk.Label(
+            group, text="Kilit hassasiyeti",
+            bg=theme["bg"], fg="#888", font=(FONT, 8),
+        ).pack(pady=(10, 2))
+
+        row = tk.Frame(group, bg=theme["bg"])
+        row.pack()
+        self.precision_var = tk.StringVar(value=self.settings.lock_precision)
+        hint = tk.Label(
+            group, text=PRECISION_HINTS[self.settings.lock_precision],
+            bg=theme["bg"], fg="#666", font=(FONT, 7),
+        )
+
+        def on_change():
+            self.set_lock_precision(self.precision_var.get())
+            hint.config(text=PRECISION_HINTS[self.settings.lock_precision])
+
+        for value in PRECISIONS:
+            tk.Radiobutton(
+                row, text=PRECISION_LABELS[value], value=value,
+                variable=self.precision_var, command=on_change,
+                bg=theme["bg"], fg=theme["fg"], selectcolor=theme["btn"],
+                activebackground=theme["bg"], activeforeground=theme["fg"],
+                font=(FONT, 9), cursor="hand2",
+            ).pack(side="left", padx=4)
+        hint.pack(pady=(2, 0))
+
+    def set_lock_precision(self, precision):
+        # Kilitliyken değiştirilirse sonraki basışlardan itibaren geçerli olur
+        self.settings.lock_precision = precision
+        self.save_settings()
 
     def _build_settings_appearance_group(self, theme):
         group = make_group(self.settings_win, "Görünüm", theme, pady=15)

@@ -2,13 +2,18 @@
 
 Windows için küçük, her zaman üstte duran bir AFK sayacı.
 
-Bir pencerede tetik tuşuna (varsayılan: Enter) bastığında sayaç o pencereye kilitlenir ve her saniye artar. Aynı pencerede tuşa her basışında sıfırlanır. Belirlediğin süre boyunca tuşa basmazsan uyarı verir ve bu AFK süresini günlüğe yazar.
+Bir yerde tetik tuşuna (varsayılan: Enter) bastığında sayaç o yere kilitlenir ve her saniye artar. Aynı yerde tuşa her basışında sıfırlanır. Belirlediğin süre boyunca tuşa basmazsan uyarı verir ve bu AFK süresini günlüğe yazar.
 
 ## Özellikler
 
 - Her zaman üstte duran, sürüklenebilir küçük pencere
 - Köşelerden orantılı boyutlandırma (%70–%250): içerik de pencereyle birlikte büyür; başlık çubuğuna çift tıklayınca normal boyuta döner
-- Pencere kimliğine göre kilitlenme: sekme ya da başlık değişse de aynı pencere sayılır
+- İlk basılan yere kilitlenme, üç hassasiyet seviyesiyle (Ayarlar → Takip Ayarları):
+  - **Alan** (varsayılan): sadece ilk Enter'a basılan yazı kutusu sayılır
+  - **Sekme**: aynı sekme / sohbet / kanal sayılır (başlıktaki bildirim sayaçları yok sayılır)
+  - **Pencere**: pencerenin her yeri sayılır
+  
+  Yazı kutusu Windows UI Automation ile tanınır. Alanlarını göstermeyen programlarda (çoğu oyun) otomatik olarak sekme seviyesinde çalışır.
 - Ayarlanabilir uyarı limiti, saydamlık, koyu/açık tema ve sesli uyarı
 - Tetik tuşunu değiştirebilme
 - AFK günlüğü: tarih filtresi, günlük özet, CSV'ye aktarma
@@ -47,6 +52,8 @@ Arayüz testleri programı geçici bir klasörde açar; gerçek ayar ve günlük
 | --- | --- |
 | `main.py` | Başlatıcı (tek kopya kontrolü) |
 | `mer4t_timer/app.py` | Ana pencere ve sayaç mantığı |
+| `mer4t_timer/place.py` | Kilitlenilen yerin parmak izi ve eşleştirme |
+| `mer4t_timer/focus_reader.py` | Odaklı yazı kutusunu okuyan arka plan thread'i |
 | `mer4t_timer/scaling.py` | Köşeden orantılı boyutlandırma |
 | `mer4t_timer/settings_window.py` | Ayarlar penceresi |
 | `mer4t_timer/log_window.py` | AFK günlüğü penceresi |

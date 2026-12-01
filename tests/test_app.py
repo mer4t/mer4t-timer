@@ -14,6 +14,10 @@ import win32gui
 
 from mer4t_timer import app as app_module
 from mer4t_timer import winutil
+from mer4t_timer.place import FieldInfo, Place
+
+FIELD_A = FieldInfo(control_type=50004, name="Mesaj #genel", rect=(10, 400, 600, 440))
+FIELD_B = FieldInfo(control_type=50004, name="Ara", rect=(10, 10, 300, 40))
 
 
 def fake_on_press_key(key, callback):
@@ -54,8 +58,8 @@ class AppTestCase(unittest.TestCase):
         self.root.update()
         self.hwnd = int(self.root.wm_frame(), 16)
 
-    def trigger(self, hwnd, title):
-        self.app._event_queue.put(("trigger", hwnd, title))
+    def trigger(self, hwnd, title, field=None):
+        self.app._event_queue.put(("trigger", Place(hwnd, title, field)))
         self.app._poll_queue()
         self.root.update()
 
@@ -67,12 +71,46 @@ class CounterTests(AppTestCase):
     def test_stats_shown_at_startup(self):
         self.assertIn("AFK bugün: 1", self.app.lbl_stats.cget("text"))
 
-    def test_locks_by_window_not_title(self):
+    def test_window_precision_ignores_title(self):
+        self.app.settings.lock_precision = "window"
         self.trigger(self.hwnd, "Pencere A")
         self.assertEqual(self.app.target_hwnd, self.hwnd)
         self.app.counter = 5
-        self.trigger(self.hwnd, "Pencere A - başlık değişti*")
+        self.trigger(self.hwnd, "Bambaşka bir sekme")
         self.assertEqual((self.app.counter, self.app.enter_count), (0, 1))
+
+    def test_tab_precision(self):
+        self.app.settings.lock_precision = "tab"
+        self.trigger(self.hwnd, "WhatsApp - Ali")
+        self.app.counter = 5
+        self.trigger(self.hwnd, "WhatsApp - Ayşe")
+        self.assertEqual(self.app.counter, 5, "başka sohbetteki Enter sayılmamalı")
+        self.trigger(self.hwnd, "(3) WhatsApp - Ali")
+        self.assertEqual(self.app.counter, 0, "bildirim sayacı aynı sohbeti değiştirmemeli")
+
+    def test_field_precision(self):
+        self.assertEqual(self.app.settings.lock_precision, "field")  # varsayılan
+        self.trigger(self.hwnd, "Discord", FIELD_A)
+        self.app.counter = 5
+        self.trigger(self.hwnd, "Discord", FIELD_B)
+        self.assertEqual(self.app.counter, 5, "aynı penceredeki başka yazı kutusu sayılmamalı")
+        self.trigger(self.hwnd, "Discord", FIELD_A)
+        self.assertEqual(self.app.counter, 0)
+
+    def test_unreadable_field_does_not_block(self):
+        # Oyunlarda alan okunamaz: pencere + başlık yeterli olmalı
+        self.trigger(self.hwnd, "Oyun")
+        self.app.counter = 5
+        self.trigger(self.hwnd, "Oyun")
+        self.assertEqual(self.app.counter, 0)
+
+    def test_precision_setting_in_settings_window(self):
+        self.app.open_settings_window()
+        self.root.update()
+        self.app.precision_var.set("tab")
+        self.app.set_lock_precision("tab")
+        with open(self.app.settings_file, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["lock_precision"], "tab")
 
     def test_other_window_does_not_reset(self):
         self.trigger(self.hwnd, "Pencere A")
@@ -81,10 +119,10 @@ class CounterTests(AppTestCase):
         self.assertEqual(self.app.counter, 7)
 
     def test_afk_is_logged_after_limit(self):
-        self.trigger(self.hwnd, "A")
-        self.app.counter = self.app.settings.warning_limit + 3
         self.trigger(self.hwnd, "Başlık | çizgi")
-        self.assertEqual(self.records()[-1][2:], [str(self.app.settings.warning_limit + 3), "Başlık | çizgi"])
+        self.app.counter = self.app.settings.warning_limit + 3
+        self.trigger(self.hwnd, "(2) Başlık | çizgi")
+        self.assertEqual(self.records()[-1][2:], [str(self.app.settings.warning_limit + 3), "(2) Başlık | çizgi"])
         self.assertIn("AFK bugün: 2", self.app.lbl_stats.cget("text"))
 
     def test_warning_at_limit(self):

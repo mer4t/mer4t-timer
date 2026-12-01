@@ -15,6 +15,7 @@ from .config import (
     LOG_FILENAME, SCALE_MAX, SCALE_MIN, SETTINGS_FILENAME, THEMES, TIME_FORMAT,
     WINDOW_DEFAULT_Y,
 )
+from .place import PRECISION_FIELD, PRECISIONS
 
 
 def prepare_data_dir(target, legacy=None):
@@ -53,6 +54,7 @@ class Settings:
     sound_enabled: bool = True
     trigger_key: str = "enter"
     scale: float = 1.0
+    lock_precision: str = PRECISION_FIELD
 
     @classmethod
     def load(cls, path):
@@ -75,6 +77,8 @@ class Settings:
         default = Settings()
         if self.current_theme not in THEMES:
             self.current_theme = default.current_theme
+        if self.lock_precision not in PRECISIONS:
+            self.lock_precision = default.lock_precision
         try:
             self.warning_limit = _clamp(int(self.warning_limit), LIMIT_MIN, LIMIT_MAX)
         except (TypeError, ValueError):
