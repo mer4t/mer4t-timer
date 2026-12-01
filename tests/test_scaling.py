@@ -46,10 +46,12 @@ class Event:
 class ResizeWindowTests(unittest.TestCase):
     def setUp(self):
         for p in (mock.patch("keyboard.on_press_key", lambda k, c: "h"),
-                  mock.patch("keyboard.unhook", lambda h: None)):
+                  mock.patch("keyboard.unhook", lambda h: None),
+                  mock.patch("keyboard.add_hotkey", lambda *a, **k: "k"),
+                  mock.patch("keyboard.remove_hotkey", lambda h: None)):
             p.start()
             self.addCleanup(p.stop)
-        self.app = AfkTimerApp(data_path=tempfile.mkdtemp())
+        self.app = AfkTimerApp(data_path=tempfile.mkdtemp(), tray=False)
         self.addCleanup(self.app.close)
         self.root = self.app.root
         self.root.geometry("340x220+200+200")
@@ -108,7 +110,7 @@ class ResizeWindowTests(unittest.TestCase):
         self.app.toggle_theme()
         self.root.update()
         self.assertEqual(self.app.fonts["counter"].cget("size"), round(26 * 1.5))
-        restarted = AfkTimerApp(data_path=os.path.dirname(self.app.settings_file))
+        restarted = AfkTimerApp(data_path=os.path.dirname(self.app.settings_file), tray=False)
         self.addCleanup(restarted.close)
         restarted.root.update()
         self.assertEqual(restarted.root.winfo_width(), 510)

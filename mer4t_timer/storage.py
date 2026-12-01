@@ -9,10 +9,10 @@ import os
 import re
 import shutil
 from dataclasses import asdict, dataclass, fields
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .config import (
-    ALPHA_MAX, ALPHA_MIN, DATE_FORMAT, LIMIT_MAX, LIMIT_MIN,
+    ALPHA_MAX, ALPHA_MIN, DATE_FORMAT, DEFAULT_PAUSE_HOTKEY, LIMIT_MAX, LIMIT_MIN,
     LOG_FILENAME, SCALE_MAX, SCALE_MIN, SETTINGS_FILENAME, THEMES, TIME_FORMAT,
     WINDOW_DEFAULT_Y,
 )
@@ -61,6 +61,8 @@ class Settings:
     lock_precision: str = PRECISION_FIELD
     break_start: str | None = None      # Planlanmış molanın başlangıcı (ISO tarih-saat)
     break_duration_minutes: int = 10
+    log_window_titles: bool = True      # Gizlilik: kapalıysa günlüğe pencere başlığı yazılmaz
+    pause_hotkey: str = DEFAULT_PAUSE_HOTKEY
 
     @classmethod
     def load(cls, path):
@@ -113,6 +115,9 @@ class Settings:
             except (TypeError, ValueError):
                 self.break_start = None
         self.sound_enabled = bool(self.sound_enabled)
+        self.log_window_titles = bool(self.log_window_titles)
+        if not isinstance(self.pause_hotkey, str) or not self.pause_hotkey.strip():
+            self.pause_hotkey = default.pause_hotkey
         if not isinstance(self.trigger_key, str) or not self.trigger_key.strip():
             self.trigger_key = default.trigger_key
         try:
@@ -203,6 +208,28 @@ def daily_summary(records):
             return datetime.min
 
     return [(d, daily[d]) for d in sorted(daily, key=sort_key, reverse=True)]
+
+
+def daily_totals(records, days, today):
+    """Grafik için son `days` günün toplamları, eskiden yeniye; kaydı olmayan günler 0.
+
+    Dönen liste: [(tarih_str, toplam_saniye, afk_sayısı), ...]
+    """
+    totals = {d: [0, 0] for d in (
+        (today - timedelta(days=offset)).strftime(DATE_FORMAT) for offset in range(days)
+    )}
+    for parts in records:
+        if parts[0] in totals:
+            try:
+                totals[parts[0]][0] += int(parts[2])
+            except ValueError:
+                pass
+            totals[parts[0]][1] += 1
+    return [
+        (d, *totals[d]) for d in (
+            (today - timedelta(days=offset)).strftime(DATE_FORMAT) for offset in range(days - 1, -1, -1)
+        )
+    ]
 
 
 class AfkLog:

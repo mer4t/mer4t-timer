@@ -45,6 +45,10 @@ THEMES = {
         "tree_alt": "#222222",
         "today_bg": "#1a3a1a",
         "today_fg": "#00cc44",
+        # Grafik: çubuk rengi koyu yüzeye göre doğrulandı (açıklık bandı + 3:1 kontrast)
+        "chart_bar": "#00b33c",
+        "chart_grid": "#333333",
+        "chart_text": "#aaaaaa",
     },
     "light": {
         "bg": "#f0f0f0",
@@ -57,11 +61,16 @@ THEMES = {
         "tree_alt": "#f9f9f9",
         "today_bg": "#d4f5dc",
         "today_fg": "#006622",
+        "chart_bar": "#1a8a3a",
+        "chart_grid": "#d8d8d8",
+        "chart_text": "#555555",
     },
 }
 
 
 APP_FOLDER_NAME = "mer4t-timer"
+ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.ico")
+DEFAULT_PAUSE_HOTKEY = "ctrl+alt+p"
 
 
 def data_dir():

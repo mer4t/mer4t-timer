@@ -160,6 +160,7 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(json.load(f), {
                 **old, "app_name": "Sayaç", "scale": 1.0, "lock_precision": "field",
                 "break_start": None, "break_duration_minutes": 10,
+                "log_window_titles": True, "pause_hotkey": "ctrl+alt+p",
             })
 
     def test_custom_name_is_kept(self):

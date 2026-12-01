@@ -44,6 +44,8 @@ class AppTestCase(unittest.TestCase):
         patches = [
             mock.patch("keyboard.on_press_key", fake_on_press_key),
             mock.patch("keyboard.unhook", lambda hook: None),
+            mock.patch("keyboard.add_hotkey", lambda *a, **k: "sahte-kisayol"),
+            mock.patch("keyboard.remove_hotkey", lambda hotkey: None),
             mock.patch("tkinter.messagebox.showwarning", lambda *a, **k: self.shown.append("warn")),
             mock.patch("tkinter.messagebox.showinfo", lambda *a, **k: self.shown.append("info")),
             mock.patch("tkinter.messagebox.askyesno", lambda *a, **k: True),
@@ -54,7 +56,7 @@ class AppTestCase(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-        self.app = app_module.AfkTimerApp(data_path=self.dir)
+        self.app = app_module.AfkTimerApp(data_path=self.dir, tray=False)
         self.app.settings.sound_enabled = False
         self.addCleanup(self.app.close)
         self.root = self.app.root
@@ -391,7 +393,7 @@ class InstantSettingsTests(AppTestCase):
 
 class BreakPersistenceTests(AppTestCase):
     def restart(self):
-        app = app_module.AfkTimerApp(data_path=self.dir)
+        app = app_module.AfkTimerApp(data_path=self.dir, tray=False)
         self.addCleanup(app.close)
         return app
 

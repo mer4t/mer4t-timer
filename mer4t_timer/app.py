@@ -15,7 +15,7 @@ import winsound
 from . import winutil
 from .break_window import BreakWindowMixin
 from .config import (
-    CLOCK_TICK_INTERVAL_MS, FONT, LOG_FILENAME, PROGRESS_BAR_LENGTH,
+    CLOCK_TICK_INTERVAL_MS, FONT, ICON_PATH, LOG_FILENAME, PROGRESS_BAR_LENGTH,
     PROGRESS_BAR_THICKNESS, QUEUE_POLL_INTERVAL_MS, SETTINGS_FILENAME, THEMES,
     WARNING_BEEP_DURATION, WARNING_BEEP_FREQ, WINDOW_DEFAULT_Y, data_dir,
     legacy_dir,
@@ -27,6 +27,7 @@ from .place import places_match
 from .scaling import ScalingMixin, window_size
 from .settings_window import SettingsWindowMixin
 from .storage import AfkLog, Settings, prepare_data_dir
+from .tray import TrayIcon
 from .widgets import format_hms, shorten, window_alive
 
 IDLE_HINT = "Başlamak için bir pencerede Enter'a basın"
@@ -36,7 +37,7 @@ SLEEP_GAP_SECONDS = 2  # Duvar saati bundan fazla ileri gittiyse bilgisayar uyku
 
 
 class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
-    def __init__(self, data_path=None):
+    def __init__(self, data_path=None, tray=True):
         if data_path is None:
             # Normal açılış: AppData klasörü; eski sürümün dosyaları varsa oraya taşınır
             data_path = data_dir()
@@ -53,6 +54,12 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", self.settings.alpha_val)
+        try:
+            self.root.iconbitmap(default=ICON_PATH)  # Alt pencereler de bu ikonu kullanır
+        except tk.TclError:
+            pass
+        self.tray = None
+        self._use_tray = tray
         # Ekran ölçeği: %100 = 1.0, %150 = 1.5 (piksel boyutları bununla çarpılır)
         self.dpi = self.root.winfo_fpixels("1i") / 96.0
         self._create_fonts()
@@ -91,6 +98,9 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         # Yazı kutusu bilgisi klavye thread'ini yavaşlatmamak için ayrı thread'de okunur
         self._focus_reader = FocusReader(lambda place: self._event_queue.put(("trigger", place)))
         self._key_hook = self._hook_trigger_key()
+        self._pause_hotkey = self._hook_pause_hotkey()
+        if tray:
+            self.tray = TrayIcon(self.settings.app_name, ICON_PATH, self.toggle_visibility, self._tray_menu)
         self._poll_queue()
         self.update_clock()
 
@@ -132,6 +142,56 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
     @property
     def theme(self):
         return THEMES[self.settings.current_theme]
+
+    def _hook_pause_hotkey(self):
+        """Duraklat/devam kısayolu. Klavye thread'inde tetiklenir; iş ana thread'e iletilir."""
+        try:
+            return keyboard.add_hotkey(
+                self.settings.pause_hotkey, lambda: self._event_queue.put(("toggle_pause",)),
+            )
+        except ValueError:
+            logging.warning(f"Invalid pause hotkey {self.settings.pause_hotkey!r}")
+            return None
+
+    # -----------------------------------------------------------------------
+    # Sistem tepsisi
+    # -----------------------------------------------------------------------
+    def _tray_menu(self):
+        items = [("Gizle" if self.root.winfo_viewable() else "Göster", self.toggle_visibility)]
+        if self.target_place is not None:
+            items.append(("Duraklat" if self.is_running else "Devam et", self.toggle_running))
+        items += [("Ayarlar", self._show_and(self.open_settings_window)), None,
+                  ("Çıkış", self._show_and(self.confirm_exit))]
+        return items
+
+    def _show_and(self, action):
+        def run():
+            self.show_window()
+            action()
+        return run
+
+    def hide_to_tray(self):
+        if self.tray is not None:
+            self.root.withdraw()  # Sayaç arka planda çalışmaya devam eder
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.attributes("-topmost", True)
+
+    def toggle_visibility(self):
+        if self.root.winfo_viewable():
+            self.hide_to_tray()
+        else:
+            self.show_window()
+
+    def _build_title_bar_hide_button(self):
+        hide_button = tk.Button(
+            self.title_bar, text="—", command=self.hide_to_tray,
+            bg=self.theme["btn"], fg=self.theme["fg"], bd=0,
+            font=self.fonts["close"], activebackground=self.theme["bg"], cursor="hand2",
+        )
+        hide_button.pack(side="right", padx=2, before=self.drag_handle)
+        self._register_scaled(hide_button, pack={"padx": 2})
 
     def _hook_trigger_key(self):
         try:
@@ -331,6 +391,8 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         )
         self.drag_handle.pack(side="right", padx=2)
         self._register_scaled(self.drag_handle, pack={"padx": 2})
+        if self._use_tray:
+            self._build_title_bar_hide_button()  # "—": sayacı sistem tepsisine gizler
         # Başlık çubuğuna çift tıklayınca pencere normal boyutuna döner
         for widget in (self.title_bar, self.lbl_title):
             widget.bind("<Double-Button-1>", self.reset_scale)
@@ -423,6 +485,8 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
                 event, *args = self._event_queue.get_nowait()
                 if event == "trigger":
                     self._process_trigger(*args)
+                elif event == "toggle_pause":
+                    self.toggle_running()
             except Exception as e:
                 logging.warning(f"Queue poll error: {e}")
         self.root.after(QUEUE_POLL_INTERVAL_MS, self._poll_queue)
@@ -473,15 +537,25 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             self.dismiss_toast("afk")
 
     def log_afk(self, seconds):
-        self.afk_log.append(seconds, self.target_window)
+        # Gizlilik ayarı kapalıysa pencere başlığı yerine "-" yazılır
+        title = self.target_window if self.settings.log_window_titles else "-"
+        self.afk_log.append(seconds, title)
         self.update_stats()
+
+    def _target_description(self):
+        """Kilitli yerin kısa adı; yazı kutusunun adı biliniyorsa o da gösterilir."""
+        title = self.target_window or ""
+        field = self.target_place.field
+        if self.settings.lock_precision == "field" and field is not None and field.name.strip():
+            return f"{shorten(field.name.strip(), 14)} · {shorten(title, 18)}"
+        return shorten(title)
 
     def _refresh_target_label(self):
         """Durum yazısı: yönetici penceresi uyarısı > kilitli yer > başlama ipucu."""
         if self._input_blocked:
             self.lbl_target.config(text=BLOCKED_HINT, fg="#ff6666", cursor="hand2")
         elif self.target_place is not None:
-            self.lbl_target.config(text=f"Kilitli: {shorten(self.target_window or '')}", fg="#888", cursor="")
+            self.lbl_target.config(text=f"Kilitli: {self._target_description()}", fg="#888", cursor="")
         else:
             self.lbl_target.config(text=IDLE_HINT, fg="#ffaa00", cursor="")
 
@@ -532,6 +606,9 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
                     self._warned = True
                     self.notify("AFK!", "Masanızdan biraz uzaklaşmış gibi görünüyorsunuz!", kind="afk")
         self.update_title_bar()
+        if self.tray is not None:
+            state = f" — {self.counter} sn" if self.is_running else ""
+            self.tray.set_tooltip(f"{self.settings.app_name}{state}")
         self.root.after(CLOCK_TICK_INTERVAL_MS, self.update_clock)
 
     def _beep_worker(self):
@@ -624,6 +701,13 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             keyboard.unhook(self._key_hook)
         except (KeyError, ValueError):
             pass
+        if self._pause_hotkey is not None:
+            try:
+                keyboard.remove_hotkey(self._pause_hotkey)
+            except (KeyError, ValueError):
+                pass
+        if self.tray is not None:
+            self.tray.remove()
         for after_id in self.root.tk.call("after", "info"):
             self.root.after_cancel(after_id)
         self.root.destroy()

@@ -3,6 +3,7 @@ import tkinter as tk
 
 import keyboard
 
+from . import autostart
 from .config import ALPHA_MAX, ALPHA_MIN, APP_VERSION, FONT, LIMIT_MAX, LIMIT_MIN
 from .place import PRECISION_LABELS, PRECISIONS
 from .widgets import action_button, labeled_slider, make_group, scrollable_area, window_alive
@@ -22,7 +23,7 @@ def sound_label(enabled):
 
 class SettingsWindowMixin:
     def open_settings_window(self):
-        win = self.open_child_window("settings_win", "Ayarlar", 320, 830)
+        win = self.open_child_window("settings_win", "Ayarlar", 320, 900)
         if win is None:
             return
         theme = self.theme
@@ -36,6 +37,7 @@ class SettingsWindowMixin:
         self._build_settings_tracking_group(theme)
         self._build_settings_appearance_group(theme)
         self._build_settings_sound_group(theme)
+        self._build_settings_general_group(theme)
         self._build_settings_key_group(theme)
 
     def _build_settings_name_group(self, theme):
@@ -164,6 +166,39 @@ class SettingsWindowMixin:
             group, sound_label(self.settings.sound_enabled), self.toggle_sound, theme, pady=8,
         )
         self.btn_sound_toggle.pack(fill="x")
+
+    def _build_settings_general_group(self, theme):
+        group = make_group(self.settings_body, "Genel", theme, pady=5)
+        check_opts = {
+            "bg": theme["bg"], "fg": theme["fg"], "selectcolor": theme["btn"],
+            "activebackground": theme["bg"], "activeforeground": theme["fg"],
+            "font": (FONT, 9), "anchor": "w", "cursor": "hand2",
+        }
+        self.autostart_var = tk.BooleanVar(value=autostart.is_enabled())
+        tk.Checkbutton(
+            group, text="Windows açılınca başlat", variable=self.autostart_var,
+            command=self._apply_autostart, **check_opts,
+        ).pack(fill="x")
+
+        self.log_titles_var = tk.BooleanVar(value=self.settings.log_window_titles)
+        tk.Checkbutton(
+            group, text="Pencere başlıklarını günlüğe yaz", variable=self.log_titles_var,
+            command=self._apply_log_titles, **check_opts,
+        ).pack(fill="x")
+
+        hints = [f"Duraklat / devam kısayolu: {self.settings.pause_hotkey.title()}"]
+        if self.tray is not None:
+            hints.append("— butonu sayacı saatin yanındaki tepsiye gizler")
+        for hint in hints:
+            tk.Label(group, text=hint, bg=theme["bg"], fg="#666", font=(FONT, 7), anchor="w").pack(fill="x")
+
+    def _apply_autostart(self):
+        if not autostart.set_enabled(self.autostart_var.get()):
+            self.autostart_var.set(autostart.is_enabled())  # Yazılamadıysa gerçek durumu göster
+
+    def _apply_log_titles(self):
+        self.settings.log_window_titles = self.log_titles_var.get()
+        self.save_settings()
 
     def toggle_sound(self):
         self.settings.sound_enabled = not self.settings.sound_enabled

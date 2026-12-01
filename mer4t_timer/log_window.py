@@ -6,6 +6,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
+from .chart import AfkChart
 from .config import DATE_FORMAT, FONT
 from .storage import daily_summary, filter_records, record_years, total_seconds
 from .widgets import two_digit_range
@@ -50,14 +51,44 @@ class LogWindowMixin:
         notebook.add(tab_summary, text="  📊 Günlük Özet  ")
         refresh_summary = self._build_summary_tab(tab_summary, theme)
 
-        self._log_refreshers = (refresh_detail, refresh_summary)
+        tab_chart = tk.Frame(notebook, bg=theme["bg"])
+        notebook.add(tab_chart, text="  📈 Grafik  ")
+        refresh_chart = self._build_chart_tab(tab_chart, theme)
 
-        # Özet sekmesine geçildiğinde güncel veriyle yenile
+        self._log_refreshers = (refresh_detail, refresh_summary, refresh_chart)
+
+        # Özet ve grafik sekmesine geçildiğinde güncel veriyle yenile
         def on_tab_change(event):
-            if notebook.index(notebook.select()) == 1:
+            index = notebook.index(notebook.select())
+            if index == 1:
                 refresh_summary()
+            elif index == 2:
+                refresh_chart()
 
         notebook.bind("<<NotebookTabChanged>>", on_tab_change)
+
+    # -----------------------------------------------------------------------
+    # Grafik sekmesi
+    # -----------------------------------------------------------------------
+    def _build_chart_tab(self, tab, theme):
+        # Dönem seçimi grafiğin üstünde tek satırda
+        controls = tk.Frame(tab, bg=theme["bg"], pady=8)
+        controls.pack(fill="x", padx=10)
+        self.chart = AfkChart(tab, theme, self.afk_log.read_records)
+        self.chart_days_var = tk.IntVar(value=self.chart.days)
+        for days in (7, 14, 30):
+            tk.Radiobutton(
+                controls, text=f"Son {days} gün", value=days, variable=self.chart_days_var,
+                command=lambda: self.chart.set_days(self.chart_days_var.get()),
+                bg=theme["bg"], fg=theme["fg"], selectcolor=theme["btn"],
+                activebackground=theme["bg"], activeforeground=theme["fg"],
+                font=(FONT, 9), cursor="hand2",
+            ).pack(side="left", padx=(0, 8))
+        tk.Label(
+            controls, text="Ayrıntı için çubukların üzerine gelin",
+            bg=theme["bg"], fg="#666", font=(FONT, 7),
+        ).pack(side="right")
+        return self.chart.refresh
 
     # -----------------------------------------------------------------------
     # Detay sekmesi
