@@ -133,6 +133,9 @@ class RealUIAutomationTests(unittest.TestCase):
 
         def work():
             automation = create_automation()
+            if automation is None:
+                box["fields"] = None
+                return
             box["fields"] = [field_from_element(automation.ElementFromHandle(c), parent) for c in controls]
 
         worker = threading.Thread(target=work)
@@ -140,6 +143,9 @@ class RealUIAutomationTests(unittest.TestCase):
         while worker.is_alive():
             win32gui.PumpWaitingMessages()
             time.sleep(0.01)
+        if box["fields"] is None:
+            win32gui.DestroyWindow(parent)
+            self.skipTest("Bu ortamda UI Automation kullanılamıyor")
         return box["fields"]
 
     def test_native_textboxes_are_different_places(self):

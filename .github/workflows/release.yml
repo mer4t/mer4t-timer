@@ -1,0 +1,28 @@
+name: Yayın
+
+# "v3.0" gibi bir etiket gönderilince exe derlenir ve GitHub Releases'e eklenir.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Bağımlılıkları kur
+        run: python -m pip install -r requirements-dev.txt
+      - name: Testleri çalıştır
+        run: python -m unittest discover -s tests
+      - name: Exe'yi derle
+        run: python tools/build.py
+      - name: Yayını oluştur
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/mer4t-timer.exe dist/mer4t-timer.exe.sha256 --title "mer4t-timer ${{ github.ref_name }}" --generate-notes
