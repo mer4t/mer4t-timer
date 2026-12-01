@@ -20,6 +20,10 @@ CLOCK_TICK_INTERVAL_MS = 1000
 LIMIT_MIN, LIMIT_MAX = 10, 120
 ALPHA_MIN, ALPHA_MAX = 0.3, 1.0
 
+# Ana pencere köşelerden orantılı boyutlandırılır (1.0 = 340x220)
+SCALE_MIN, SCALE_MAX = 0.7, 2.5
+RESIZE_HANDLE_SIZE = 9  # Köşelerdeki tutma alanının boyutu (piksel)
+
 SETTINGS_FILENAME = "ayarlar.json"
 LOG_FILENAME = "afk_kayitlari.txt"
 DATE_FORMAT = "%d.%m.%Y"

@@ -15,10 +15,11 @@ from .break_window import BreakWindowMixin
 from .config import (
     CLOCK_TICK_INTERVAL_MS, FONT, LOG_FILENAME, PROGRESS_BAR_LENGTH,
     PROGRESS_BAR_THICKNESS, QUEUE_POLL_INTERVAL_MS, SETTINGS_FILENAME, THEMES,
-    WARNING_BEEP_DURATION, WARNING_BEEP_FREQ, WINDOW_DEFAULT_Y, WINDOW_HEIGHT,
-    WINDOW_WIDTH, data_dir, legacy_dir,
+    WARNING_BEEP_DURATION, WARNING_BEEP_FREQ, WINDOW_DEFAULT_Y, data_dir,
+    legacy_dir,
 )
 from .log_window import LogWindowMixin
+from .scaling import ScalingMixin, window_size
 from .settings_window import SettingsWindowMixin
 from .storage import AfkLog, Settings, prepare_data_dir
 from .widgets import format_hms, shorten, window_alive
@@ -26,7 +27,7 @@ from .widgets import format_hms, shorten, window_alive
 IDLE_HINT = "Başlamak için bir pencerede Enter'a basın"
 
 
-class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
+class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
     def __init__(self, data_path=None):
         if data_path is None:
             # Normal açılış: AppData klasörü; eski sürümün dosyaları varsa oraya taşınır
@@ -44,6 +45,7 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", self.settings.alpha_val)
+        self._create_fonts()
 
         # Klavye thread'inden gelen olaylar ve uyarılar bu kuyrukla ana thread'e aktarılır
         self._event_queue = queue.Queue()
@@ -104,12 +106,13 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         if s.last_x is not None and not winutil.is_on_screen(s.last_x, s.last_y):
             # Kayıtlı konum artık ekranda değil (ör. ikinci monitör çıkarıldı)
             s.last_x, s.last_y = None, WINDOW_DEFAULT_Y
+        width, height = window_size(s.scale)
         if s.last_x is None:
-            x = (self.root.winfo_screenwidth() // 2) - (WINDOW_WIDTH // 2)
+            x = (self.root.winfo_screenwidth() // 2) - (width // 2)
             y = WINDOW_DEFAULT_Y
         else:
             x, y = s.last_x, s.last_y
-        self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}+{x}+{y}")
+        self.root.geometry(f"{width}x{height}+{x}+{y}")
 
     def center_window(self, win, width, height):
         win.withdraw()
@@ -198,6 +201,7 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
     # Ana pencere
     # -----------------------------------------------------------------------
     def build_ui(self):
+        self._scaled_widgets = []
         self.main_frame = tk.Frame(
             self.root,
             bg=self.theme["bg"],
@@ -210,6 +214,8 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         self._build_counter_area()
         self._build_buttons()
         self._build_stats_bar()
+        self._build_resize_handles()
+        self.apply_scale()
 
     def _build_title_bar(self):
         theme = self.theme
@@ -219,32 +225,39 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         self.lbl_title = tk.Label(
             self.title_bar,
             text=self.settings.app_name,
-            font=(FONT, 8, "bold"),
+            font=self.fonts["title"],
             bg=theme["btn"],
             fg="#aaa",
         )
         self.lbl_title.pack(side="left", padx=10)
+        self._register_scaled(self.lbl_title, pack={"padx": 10})
 
-        tk.Button(
+        close_button = tk.Button(
             self.title_bar,
             text="✕",
             bg=theme["btn"],
             fg=theme["fg"],
             bd=0,
             command=self.confirm_exit,
-            font=("Arial", 10, "bold"),
+            font=self.fonts["close"],
             activebackground="#ff4444",
-        ).pack(side="right", padx=5)
+        )
+        close_button.pack(side="right", padx=5)
+        self._register_scaled(close_button, pack={"padx": 5})
 
         self.drag_handle = tk.Label(
             self.title_bar,
             text="⠿",
             bg=theme["btn"],
             fg="#888",
-            font=("Arial", 12),
+            font=self.fonts["grip"],
             cursor="fleur",
         )
         self.drag_handle.pack(side="right", padx=2)
+        self._register_scaled(self.drag_handle, pack={"padx": 2})
+        # Başlık çubuğuna çift tıklayınca pencere normal boyutuna döner
+        for widget in (self.title_bar, self.lbl_title):
+            widget.bind("<Double-Button-1>", self.reset_scale)
         self.drag_handle.bind("<Button-1>", self.start_move)
         self.drag_handle.bind("<B1-Motion>", self.do_move)
         self.drag_handle.bind("<ButtonRelease-1>", self.end_move)
@@ -254,11 +267,12 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         self.lbl_counter = tk.Label(
             self.main_frame,
             text="ENTER",
-            font=("Consolas", 26, "bold"),
+            font=self.fonts["counter"],
             bg=theme["bg"],
             fg="#00FF00",
         )
         self.lbl_counter.pack(pady=(12, 0))
+        self._register_scaled(self.lbl_counter, pack={"pady": (12, 0)})
 
         self.progress = ttk.Progressbar(
             self.main_frame,
@@ -269,11 +283,12 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
             style="green.Horizontal.TProgressbar",
         )
         self.progress.pack(pady=4)
+        self._register_scaled(self.progress, pack={"pady": 4}, config={"length": PROGRESS_BAR_LENGTH})
 
         self.lbl_target = tk.Label(
             self.main_frame,
             text=IDLE_HINT,
-            font=(FONT, 7),
+            font=self.fonts["target"],
             bg=theme["bg"],
             fg="#ffaa00",
         )
@@ -283,9 +298,10 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         theme = self.theme
         self.btn_frame = tk.Frame(self.main_frame, bg=theme["bg"])
         self.btn_frame.pack(pady=8)
+        self._register_scaled(self.btn_frame, pack={"pady": 8})
 
         btn_opts = {
-            "font": (FONT, 9),
+            "font": self.fonts["button"],
             "bg": theme["btn"],
             "fg": theme["fg"],
             "bd": 0,
@@ -302,6 +318,7 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         for text, command in buttons:
             button = tk.Button(self.btn_frame, text=text, command=command, **btn_opts)
             button.pack(side="left", padx=2)
+            self._register_scaled(button, pack={"padx": 2}, config={"padx": 10})
             if command == self.toggle_running:
                 self.btn_pause = button
 
@@ -309,11 +326,12 @@ class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
         theme = self.theme
         self.stats_bar = tk.Frame(self.main_frame, bg=theme["bg"])
         self.stats_bar.pack(fill="x", padx=10, pady=(0, 6))
+        self._register_scaled(self.stats_bar, pack={"padx": 10, "pady": (0, 6)})
 
         self.lbl_stats = tk.Label(
             self.stats_bar,
             text="Enter: 0  |  AFK bugün: 0",
-            font=(FONT, 7),
+            font=self.fonts["stats"],
             bg=theme["bg"],
             fg="#666",
         )

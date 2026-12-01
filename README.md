@@ -7,6 +7,7 @@ Bir pencerede tetik tuşuna (varsayılan: Enter) bastığında sayaç o pencerey
 ## Özellikler
 
 - Her zaman üstte duran, sürüklenebilir küçük pencere
+- Köşelerden orantılı boyutlandırma (%70–%250): içerik de pencereyle birlikte büyür; başlık çubuğuna çift tıklayınca normal boyuta döner
 - Pencere kimliğine göre kilitlenme: sekme ya da başlık değişse de aynı pencere sayılır
 - Ayarlanabilir uyarı limiti, saydamlık, koyu/açık tema ve sesli uyarı
 - Tetik tuşunu değiştirebilme
@@ -46,6 +47,7 @@ Arayüz testleri programı geçici bir klasörde açar; gerçek ayar ve günlük
 | --- | --- |
 | `main.py` | Başlatıcı (tek kopya kontrolü) |
 | `mer4t_timer/app.py` | Ana pencere ve sayaç mantığı |
+| `mer4t_timer/scaling.py` | Köşeden orantılı boyutlandırma |
 | `mer4t_timer/settings_window.py` | Ayarlar penceresi |
 | `mer4t_timer/log_window.py` | AFK günlüğü penceresi |
 | `mer4t_timer/break_window.py` | Mola penceresi |

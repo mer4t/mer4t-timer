@@ -12,7 +12,8 @@ from datetime import datetime
 
 from .config import (
     ALPHA_MAX, ALPHA_MIN, APP_VERSION, DATE_FORMAT, LIMIT_MAX, LIMIT_MIN,
-    LOG_FILENAME, SETTINGS_FILENAME, THEMES, TIME_FORMAT, WINDOW_DEFAULT_Y,
+    LOG_FILENAME, SCALE_MAX, SCALE_MIN, SETTINGS_FILENAME, THEMES, TIME_FORMAT,
+    WINDOW_DEFAULT_Y,
 )
 
 
@@ -51,6 +52,7 @@ class Settings:
     last_y: int = WINDOW_DEFAULT_Y
     sound_enabled: bool = True
     trigger_key: str = "enter"
+    scale: float = 1.0
 
     @classmethod
     def load(cls, path):
@@ -81,6 +83,10 @@ class Settings:
             self.alpha_val = _clamp(float(self.alpha_val), ALPHA_MIN, ALPHA_MAX)
         except (TypeError, ValueError):
             self.alpha_val = default.alpha_val
+        try:
+            self.scale = _clamp(float(self.scale), SCALE_MIN, SCALE_MAX)
+        except (TypeError, ValueError):
+            self.scale = default.scale
         if not isinstance(self.app_name, str) or not self.app_name.strip():
             self.app_name = default.app_name
         self.sound_enabled = bool(self.sound_enabled)
