@@ -347,6 +347,98 @@ class SmallScreenTests(AppTestCase):
         self.assertFalse(scrollbars and scrollbars[0].winfo_ismapped())
 
 
+class InstantSettingsTests(AppTestCase):
+    def saved(self):
+        self.app.save_settings()  # Bekleyen gecikmeli kaydı hemen yaz
+        with open(self.app.settings_file, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_name_applies_while_typing(self):
+        self.app.open_settings_window()
+        self.app.name_var.set("Benim Sayacım")
+        self.assertEqual(self.app.lbl_title.cget("text"), "Benim Sayacım")
+        self.assertIsNotNone(self.app._save_timer, "kayıt gecikmeli planlanmalı")
+        self.assertEqual(self.saved()["app_name"], "Benim Sayacım")
+
+    def test_invalid_name_is_not_saved(self):
+        self.app.open_settings_window()
+        self.app.name_var.set("x" * 40)
+        self.app.name_var.set("   ")
+        self.assertEqual(self.app.settings.app_name, "Sayaç")
+        self.assertEqual(self.shown, [], "hata açılır pencereyle değil kutunun altında gösterilmeli")
+
+    def test_limit_applies_immediately(self):
+        self.app.open_settings_window()
+        self.app.limit_slider.set(90)
+        self.root.update()
+        self.assertEqual(self.app.settings.warning_limit, 90)
+        self.assertEqual(int(float(self.app.progress.cget("maximum"))), 90)
+        self.assertEqual(self.saved()["warning_limit"], 90)
+
+    def test_theme_change_keeps_settings_open(self):
+        self.app.open_settings_window()
+        self.app.toggle_theme()
+        self.root.update()
+        self.assertTrue(self.app.settings_win.winfo_exists())
+
+    def test_pending_change_saved_on_close(self):
+        self.app.open_settings_window()
+        self.app.name_var.set("Kapanışta")
+        self.app.close()
+        with open(self.app.settings_file, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["app_name"], "Kapanışta")
+
+
+class BreakPersistenceTests(AppTestCase):
+    def restart(self):
+        app = app_module.AfkTimerApp(data_path=self.dir)
+        self.addCleanup(app.close)
+        return app
+
+    def test_planned_break_survives_restart(self):
+        start = (datetime.now() + timedelta(hours=1)).replace(microsecond=0)
+        self.app.break_start_time, self.app.break_duration_minutes = start, 25
+        self.app.save_settings()
+        app = self.restart()
+        self.assertEqual((app.break_start_time, app.break_duration_minutes), (start, 25))
+
+    def test_restart_during_break_keeps_original_end(self):
+        start = datetime.now() - timedelta(minutes=4)
+        self.app.break_start_time, self.app.break_duration_minutes = start, 10
+        self.app.save_settings()
+        app = self.restart()
+        app.update_clock()
+        self.assertTrue(app.break_active)
+        self.assertEqual(app.break_end_time, start + timedelta(minutes=10))
+
+    def test_finished_break_is_discarded(self):
+        self.app.break_start_time = datetime.now() - timedelta(hours=2)
+        self.app.break_duration_minutes = 10
+        self.app.save_settings()
+        self.assertIsNone(self.restart().break_start_time)
+
+
+class HighDpiTests(AppTestCase):
+    def test_150_percent_screen(self):
+        # %150 ekran ölçeği simülasyonu: Tk yazıları büyütür, program piksel boyutlarını.
+        # Tk ölçeği aynı süreçteki tüm pencerelerde ortak: test sonunda geri alınır.
+        original = self.root.tk.call("tk", "scaling")
+        self.addCleanup(lambda: self.root.tk.call("tk", "scaling", original))
+        self.root.tk.call("tk", "scaling", 96 * 1.5 / 72)
+        self.app.dpi = 1.5
+        self.app.set_scale(1.0)
+        self.app.main_frame.destroy()
+        self.app.build_ui()
+        self.root.update()
+        self.assertEqual((self.root.winfo_width(), self.root.winfo_height()), (510, 330))
+        self.assertLessEqual(self.app.main_frame.winfo_reqwidth(), 510)
+        self.assertLessEqual(self.app.main_frame.winfo_reqheight(), 330)
+        with mock.patch("tkinter.Misc.winfo_screenheight", lambda widget: 1600):
+            self.app.open_settings_window()
+        self.root.update()
+        self.assertEqual(self.app.settings_win.winfo_width(), 480)
+
+
 class BrokenSettingsTests(AppTestCase):
     settings = {"current_theme": "pembe", "warning_limit": "abc", "alpha_val": 5,
                 "last_x": 99999, "last_y": 99999, "trigger_key": "olmayan_tus"}

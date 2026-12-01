@@ -14,6 +14,7 @@ class BreakWindowMixin:
         self.break_active = False
         self.break_start_time = None
         self.break_end_time = None
+        self.save_settings()
         if window_alive(self.mola_win):
             self.mola_win.destroy()
             self.open_break_window()
@@ -145,6 +146,7 @@ class BreakWindowMixin:
             self.break_active = False
             self.break_end_time = None
             self.break_duration_minutes = int(duration_combo.get())
+            self.save_settings()  # Program kapanıp açılsa da mola planı korunur
             messagebox.showinfo(
                 "Mola Planlandı",
                 f"Mola {hour:02d}:{minute:02d} için kuruldu ({self.break_duration_minutes} dk).",

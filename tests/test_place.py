@@ -90,7 +90,28 @@ class FocusReaderTests(unittest.TestCase):
         reader.submit(42, "Başlık", need_field=True)
         place = results.get(timeout=2)
         self.assertEqual(place, Place(42, "Başlık", MSG))
-        self.assertEqual(threads, ["focus-reader"])
+        self.assertEqual(threads, ["focus-field"])
+
+    def test_hung_read_does_not_block_later_presses(self):
+        results = queue.Queue()
+        calls = []
+
+        def read(automation, hwnd):
+            calls.append(hwnd)
+            if hwnd == 1:
+                time.sleep(3)  # Yanıt vermeyen uygulama
+            return MSG
+
+        reader = FocusReader(results.put, read_field=read, automation_factory=lambda: "uia", timeout=0.3)
+        time.sleep(0.1)  # İşçi hazır olsun
+        started = time.monotonic()
+        reader.submit(1, "Takılan", need_field=True)
+        reader.submit(2, "Normal", need_field=True)
+        first = results.get(timeout=2)
+        second = results.get(timeout=2)
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(first, Place(1, "Takılan", None), "takılan okuma alan bilgisi olmadan işlenmeli")
+        self.assertEqual(second, Place(2, "Normal", MSG), "sonraki basış yeni okuyucuyla okunmalı")
 
     def test_no_window(self):
         results = queue.Queue()

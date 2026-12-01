@@ -42,14 +42,15 @@ class NotifierMixin:
             bd=0, bg=theme["btn"], fg=theme["fg"], activebackground=theme["btn"],
             font=(FONT, 8, "bold"), cursor="hand2",
         ).pack(side="right")
+        base_width = round(TOAST_WIDTH * self.dpi)
         tk.Label(
             frame, text=message, font=(FONT, 9), bg=theme["btn"], fg=theme["fg"],
-            wraplength=TOAST_WIDTH - 20, justify="left", anchor="w",
+            wraplength=base_width - round(20 * self.dpi), justify="left", anchor="w",
         ).pack(fill="x", padx=10, pady=(4, 10))
 
         toast.update_idletasks()
         winutil.make_no_activate(int(toast.wm_frame(), 16))
-        width = max(TOAST_WIDTH, toast.winfo_reqwidth())
+        width = max(base_width, toast.winfo_reqwidth())
         x, y = self._toast_position(width, toast.winfo_reqheight())
         toast.geometry(f"{width}x{toast.winfo_reqheight()}+{x}+{y}")
         toast.deiconify()

@@ -6,12 +6,13 @@ Günlük formatı: her satırda ``tarih|saat|saniye|pencere başlığı``.
 import json
 import logging
 import os
+import re
 import shutil
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 
 from .config import (
-    ALPHA_MAX, ALPHA_MIN, APP_VERSION, DATE_FORMAT, LIMIT_MAX, LIMIT_MIN,
+    ALPHA_MAX, ALPHA_MIN, DATE_FORMAT, LIMIT_MAX, LIMIT_MIN,
     LOG_FILENAME, SCALE_MAX, SCALE_MIN, SETTINGS_FILENAME, THEMES, TIME_FORMAT,
     WINDOW_DEFAULT_Y,
 )
@@ -39,13 +40,16 @@ def prepare_data_dir(target, legacy=None):
     return moved
 
 
+_OLD_DEFAULT_NAME = re.compile(r"Sayaç \d+(\.\d+)*")
+
+
 def _clamp(value, low, high):
     return min(max(value, low), high)
 
 
 @dataclass
 class Settings:
-    app_name: str = f"Sayaç {APP_VERSION}"
+    app_name: str = "Sayaç"
     warning_limit: int = 50
     alpha_val: float = 1.0
     current_theme: str = "dark"
@@ -55,6 +59,8 @@ class Settings:
     trigger_key: str = "enter"
     scale: float = 1.0
     lock_precision: str = PRECISION_FIELD
+    break_start: str | None = None      # Planlanmış molanın başlangıcı (ISO tarih-saat)
+    break_duration_minutes: int = 10
 
     @classmethod
     def load(cls, path):
@@ -93,6 +99,19 @@ class Settings:
             self.scale = default.scale
         if not isinstance(self.app_name, str) or not self.app_name.strip():
             self.app_name = default.app_name
+        elif _OLD_DEFAULT_NAME.fullmatch(self.app_name):
+            # Eski sürümler varsayılan isme sürüm numarasını gömüyordu ("Sayaç 2.0");
+            # sürüm artık ayarlarda ayrıca gösteriliyor.
+            self.app_name = default.app_name
+        try:
+            self.break_duration_minutes = _clamp(int(self.break_duration_minutes), 1, 240)
+        except (TypeError, ValueError):
+            self.break_duration_minutes = default.break_duration_minutes
+        if self.break_start is not None:
+            try:
+                datetime.fromisoformat(self.break_start)
+            except (TypeError, ValueError):
+                self.break_start = None
         self.sound_enabled = bool(self.sound_enabled)
         if not isinstance(self.trigger_key, str) or not self.trigger_key.strip():
             self.trigger_key = default.trigger_key

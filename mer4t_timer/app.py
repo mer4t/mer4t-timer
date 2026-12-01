@@ -31,6 +31,7 @@ from .widgets import format_hms, shorten, window_alive
 
 IDLE_HINT = "Başlamak için bir pencerede Enter'a basın"
 BLOCKED_HINT = "⚠ Yönetici penceresi: tuşlar algılanamıyor (tıkla: yönetici olarak aç)"
+SAVE_DELAY_MS = 400
 SLEEP_GAP_SECONDS = 2  # Duvar saati bundan fazla ileri gittiyse bilgisayar uykudaydı
 
 
@@ -52,6 +53,8 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", self.settings.alpha_val)
+        # Ekran ölçeği: %100 = 1.0, %150 = 1.5 (piksel boyutları bununla çarpılır)
+        self.dpi = self.root.winfo_fpixels("1i") / 96.0
         self._create_fonts()
 
         # Klavye thread'inden gelen olaylar ve uyarılar bu kuyrukla ana thread'e aktarılır
@@ -73,6 +76,8 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.break_end_time = None
         self.break_duration_minutes = 10
         self.session_break_count = 0
+        self._save_timer = None
+        self._restore_break_plan()
 
         # Bip sesi tek bir arka plan thread'inde çalınır (her saniye yeni thread açılmaz)
         self._beep_queue = queue.Queue(maxsize=1)
@@ -140,16 +145,42 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
     # Pencere konumu ve ayarlar
     # -----------------------------------------------------------------------
     def save_settings(self):
+        if self._save_timer is not None:
+            self.root.after_cancel(self._save_timer)
+            self._save_timer = None
         self.settings.last_x = self.root.winfo_x()
         self.settings.last_y = self.root.winfo_y()
+        # Planlanmış mola program kapansa da korunur
+        self.settings.break_start = self.break_start_time.isoformat() if self.break_start_time else None
+        self.settings.break_duration_minutes = self.break_duration_minutes
         self.settings.save(self.settings_file)
+
+    def schedule_save(self):
+        """Kaydırıcı/yazı gibi sık değişen ayarlar için: kısa bir duraklamadan sonra bir kez kaydeder."""
+        if self._save_timer is not None:
+            self.root.after_cancel(self._save_timer)
+        self._save_timer = self.root.after(SAVE_DELAY_MS, self.save_settings)
+
+    def _restore_break_plan(self):
+        """Kayıtlı molayı geri yükler; süresi tamamen geçmişse siler."""
+        self.break_duration_minutes = self.settings.break_duration_minutes
+        if not self.settings.break_start:
+            return
+        try:
+            start = datetime.fromisoformat(self.settings.break_start)
+        except ValueError:
+            return
+        if start + timedelta(minutes=self.break_duration_minutes) > datetime.now():
+            self.break_start_time = start  # Geçmişteyse ilk saat tikinde aktif mola olarak devam eder
+        else:
+            self.settings.break_start = None
 
     def apply_initial_position(self):
         s = self.settings
         if s.last_x is not None and not winutil.is_on_screen(s.last_x, s.last_y):
             # Kayıtlı konum artık ekranda değil (ör. ikinci monitör çıkarıldı)
             s.last_x, s.last_y = None, WINDOW_DEFAULT_Y
-        width, height = window_size(s.scale)
+        width, height = window_size(s.scale, self.dpi)
         if s.last_x is None:
             x = (self.root.winfo_screenwidth() // 2) - (width // 2)
             y = WINDOW_DEFAULT_Y
@@ -162,6 +193,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         if win != self.root:
             win.transient(self.root)
         win.update_idletasks()
+        width, height = round(width * self.dpi), round(height * self.dpi)
         height = min(height, win.winfo_screenheight() - 80)  # Küçük ekranlarda taşmasın
         x = (win.winfo_screenwidth() // 2) - (width // 2)
         y = (win.winfo_screenheight() // 2) - (height // 2)
@@ -517,7 +549,8 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             self._log_pending_afk()
             self.break_active = True
             self.session_break_count += 1
-            self.break_end_time = now + timedelta(minutes=self.break_duration_minutes)
+            # Bitiş başlangıca göre hesaplanır: program mola sırasında yeniden açılsa da doğru kalır
+            self.break_end_time = self.break_start_time + timedelta(minutes=self.break_duration_minutes)
             self.notify("Mola", "Vakit geldi, keyifli bir mola dilerim!")
 
         if self.break_active and self.break_end_time and now >= self.break_end_time:
@@ -525,6 +558,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             self.break_start_time = None
             self.counter = 0  # Moladan dönüş AFK sayılmasın
             self.update_ui_state()
+            self.save_settings()  # Biten mola kayıttan silinsin
             self.notify("Mola", "Mola süreniz doldu, tekrar hoş geldiniz!")
 
     def update_ui_state(self):
@@ -581,6 +615,11 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
 
     def close(self):
         """Klavye dinleyicisini bırakır, bekleyen zamanlayıcıları iptal edip pencereyi kapatır."""
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
+        if self._save_timer is not None:
+            self.save_settings()  # Bekleyen değişiklik kaybolmasın
         try:
             keyboard.unhook(self._key_hook)
         except (KeyError, ValueError):
@@ -615,15 +654,18 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
 
     def apply_theme_to_all(self):
         # Açık günlük/mola pencereleri eski temada kalmasın: kapatılıp yeniden açılır
+        reopen_settings = window_alive(self.settings_win)
         reopen_log = window_alive(self.log_win)
         reopen_break = window_alive(self.mola_win)
-        for win in (self.log_win, self.mola_win):
+        for win in (self.settings_win, self.log_win, self.mola_win):
             if window_alive(win):
                 win.destroy()
 
         self.main_frame.destroy()
         self.setup_styles()
         self.build_ui()
+        if reopen_settings:
+            self.open_settings_window()
         if reopen_log:
             self.show_afk_log_window()
         if reopen_break:

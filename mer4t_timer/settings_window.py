@@ -1,10 +1,9 @@
 """Ayarlar penceresi."""
 import tkinter as tk
-from tkinter import messagebox
 
 import keyboard
 
-from .config import ALPHA_MAX, ALPHA_MIN, FONT, LIMIT_MAX, LIMIT_MIN
+from .config import ALPHA_MAX, ALPHA_MIN, APP_VERSION, FONT, LIMIT_MAX, LIMIT_MIN
 from .place import PRECISION_LABELS, PRECISIONS
 from .widgets import action_button, labeled_slider, make_group, scrollable_area, window_alive
 
@@ -29,6 +28,10 @@ class SettingsWindowMixin:
         theme = self.theme
         # Küçük ekranlarda (ör. 1366x768, %150 ölçek) pencere kısalır; içerik kaydırılabilir
         self.settings_body = scrollable_area(win, theme["bg"])
+        tk.Label(
+            self.settings_body, text="Değişiklikler anında uygulanır ve kaydedilir.",
+            bg=theme["bg"], fg="#666", font=(FONT, 7),
+        ).pack(pady=(10, 0))
         self._build_settings_name_group(theme)
         self._build_settings_tracking_group(theme)
         self._build_settings_appearance_group(theme)
@@ -36,55 +39,62 @@ class SettingsWindowMixin:
         self._build_settings_key_group(theme)
 
     def _build_settings_name_group(self, theme):
-        group = make_group(self.settings_body, "Uygulama Kimliği", theme, pady=15)
+        group = make_group(self.settings_body, "Uygulama Kimliği", theme, pady=(10, 15))
 
-        name_entry = tk.Entry(
+        self.name_var = tk.StringVar(value=self.settings.app_name)
+        tk.Entry(
             group,
+            textvariable=self.name_var,
             justify="center",
             font=(FONT, 10),
             bg=theme["btn"],
             fg=theme["fg"],
             bd=0,
             insertbackground=theme["fg"],
-        )
-        name_entry.insert(0, self.settings.app_name)
-        name_entry.pack(pady=10, fill="x", ipady=3)
+        ).pack(pady=(10, 2), fill="x", ipady=3)
+        name_error = tk.Label(group, text="", bg=theme["bg"], fg="#ff6666", font=(FONT, 7))
+        name_error.pack()
+        tk.Label(group, text=f"Sürüm {APP_VERSION}", bg=theme["bg"], fg="#666", font=(FONT, 7)).pack()
 
-        def save_name():
-            new_name = name_entry.get()
-            if len(new_name) > APP_NAME_MAX_LENGTH:
-                messagebox.showwarning("Hata", f"Maksimum {APP_NAME_MAX_LENGTH} karakter!")
-                return
+        def on_name_change(*args):
+            new_name = self.name_var.get()
             if not new_name.strip():
-                messagebox.showwarning("Hata", "İsim boş olamaz!")
+                name_error.config(text="İsim boş olamaz")
                 return
+            if len(new_name) > APP_NAME_MAX_LENGTH:
+                name_error.config(text=f"En fazla {APP_NAME_MAX_LENGTH} karakter")
+                return
+            name_error.config(text="")
             self.settings.app_name = new_name
-            self.lbl_title.config(text=new_name)
             self.root.title(new_name)
-            self.save_settings()
-            self.settings_win.destroy()
+            self.update_title_bar()
+            self.schedule_save()
 
-        action_button(group, "İsmi Kaydet", save_name, theme, pady=5).pack(fill="x")
+        self.name_var.trace_add("write", on_name_change)
 
     def _build_settings_tracking_group(self, theme):
         group = make_group(self.settings_body, "Takip Ayarları", theme, pady=5)
+
+        def apply_limit(raw):
+            val = int(float(raw))
+            if val != self.settings.warning_limit:
+                self.settings.warning_limit = val
+                if self.counter < val:
+                    self._warned = False
+                self.progress.config(maximum=val)
+                self.update_ui_state()
+                self.schedule_save()
+            return val
 
         limit_slider = labeled_slider(
             group, theme, "Uyarı Limiti (Saniye)",
             from_=LIMIT_MIN, to=LIMIT_MAX,
             value=self.settings.warning_limit,
             fmt=str,
-            parse=lambda raw: int(float(raw)),
+            parse=apply_limit,
         )
         limit_slider.pack(fill="x", pady=(5, 10))
-
-        def save_limit():
-            self.settings.warning_limit = int(limit_slider.get())
-            self.progress.config(maximum=self.settings.warning_limit)
-            self.save_settings()
-            self.settings_win.destroy()
-
-        action_button(group, "Limiti Uygula", save_limit, theme, pady=5).pack(fill="x")
+        self.limit_slider = limit_slider
         self._build_precision_selector(group, theme)
 
     def _build_precision_selector(self, group, theme):
@@ -126,8 +136,10 @@ class SettingsWindowMixin:
         def apply_alpha(raw):
             # Saydamlık kaydırıldıkça anında uygulanır
             val = float(raw)
-            self.settings.alpha_val = val
-            self.root.attributes("-alpha", val)
+            if val != self.settings.alpha_val:
+                self.settings.alpha_val = val
+                self.root.attributes("-alpha", val)
+                self.schedule_save()
             return val
 
         alpha_slider = labeled_slider(
@@ -140,9 +152,9 @@ class SettingsWindowMixin:
         alpha_slider.pack(fill="x", pady=(5, 15))
 
         def apply_theme():
+            # Ayarlar penceresi de kapanmadan yeni temayla yeniden çizilir
             self.toggle_theme()
             self.save_settings()
-            self.settings_win.destroy()
 
         action_button(group, "🌍 Tema Değiştir", apply_theme, theme, pady=8).pack(fill="x")
 

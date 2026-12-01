@@ -57,6 +57,22 @@ def is_on_screen(x, y):
             and top <= y <= top + height - 40)
 
 
+def enable_dpi_awareness():
+    """Ölçekli ekranlarda (%125, %150...) Windows'un programı bulanık büyütmesini önler.
+
+    Pencere oluşturulmadan önce çağrılmalıdır. Ekran ölçeğine göre büyütmeyi
+    program kendisi yapar (yazı tiplerini Tk, piksel boyutlarını ScalingMixin).
+    """
+    import ctypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # Sistem DPI'ı
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()  # Windows 7
+        except (AttributeError, OSError):
+            pass
+
+
 def make_no_activate(hwnd):
     """Pencere gösterildiğinde ya da tıklandığında odağı (klavyeyi) almasın."""
     style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)

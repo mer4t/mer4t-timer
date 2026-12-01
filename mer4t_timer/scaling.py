@@ -40,32 +40,33 @@ def scaled(value, scale):
     return max(0, round(value * scale))
 
 
-def window_size(scale):
-    return round(WINDOW_WIDTH * scale), round(WINDOW_HEIGHT * scale)
+def window_size(scale, dpi=1.0):
+    """Pencere boyutu (piksel). dpi: ekran ölçeği (%150 ekranda 1.5)."""
+    return round(WINDOW_WIDTH * scale * dpi), round(WINDOW_HEIGHT * scale * dpi)
 
 
 def clamp_scale(scale):
     return min(max(scale, SCALE_MIN), SCALE_MAX)
 
 
-def scale_from_drag(start_scale, dx, dy, x_dir, y_dir):
+def scale_from_drag(start_scale, dx, dy, x_dir, y_dir, dpi=1.0):
     """Köşe sürüklemesinden yeni ölçeği hesaplar; oran sabit kalır.
 
     Fare hangi eksende daha çok hareket ettiyse ölçeği o belirler. Böylece
     sadece yana ya da sadece aşağı çekmek de pencereyi iki yönde büyütür.
     """
-    start_w, start_h = window_size(start_scale)
-    by_width = (start_w + dx * x_dir) / WINDOW_WIDTH
-    by_height = (start_h + dy * y_dir) / WINDOW_HEIGHT
+    start_w, start_h = window_size(start_scale, dpi)
+    by_width = (start_w + dx * x_dir) / (WINDOW_WIDTH * dpi)
+    by_height = (start_h + dy * y_dir) / (WINDOW_HEIGHT * dpi)
     if abs(by_width - start_scale) >= abs(by_height - start_scale):
         return clamp_scale(by_width)
     return clamp_scale(by_height)
 
 
-def anchored_geometry(start_x, start_y, start_scale, new_scale, x_dir, y_dir):
+def anchored_geometry(start_x, start_y, start_scale, new_scale, x_dir, y_dir, dpi=1.0):
     """Tutulan köşenin karşısındaki köşe yerinde kalacak şekilde yeni konum ve boyut."""
-    start_w, start_h = window_size(start_scale)
-    w, h = window_size(new_scale)
+    start_w, start_h = window_size(start_scale, dpi)
+    w, h = window_size(new_scale, dpi)
     x = start_x + start_w - w if x_dir < 0 else start_x
     y = start_y + start_h - h if y_dir < 0 else start_y
     return x, y, w, h
@@ -86,22 +87,26 @@ class ScalingMixin:
 
     def apply_scale(self):
         scale = self.settings.scale
+        # Yazı tipleri punto cinsinden: ekran ölçeğine (DPI) göre Tk kendisi büyütür.
         for name, (_, size, _) in BASE_FONTS.items():
             self.fonts[name].configure(size=max(1, round(size * scale)))
-        self.style.configure("TProgressbar", thickness=scaled(PROGRESS_BAR_THICKNESS, scale))
+        # Piksel cinsinden olanlar (boşluklar, çubuk) ekran ölçeğiyle de çarpılır.
+        pixels = scale * self.dpi
+        self.style.configure("TProgressbar", thickness=scaled(PROGRESS_BAR_THICKNESS, pixels))
         for widget, pack, config in self._scaled_widgets:
             if pack:
-                widget.pack_configure(**{k: scaled(v, scale) for k, v in pack.items()})
+                widget.pack_configure(**{k: scaled(v, pixels) for k, v in pack.items()})
             if config:
-                widget.configure(**{k: scaled(v, scale) for k, v in config.items()})
+                widget.configure(**{k: scaled(v, pixels) for k, v in config.items()})
 
     def _build_resize_handles(self):
         theme = self.theme
+        size = scaled(RESIZE_HANDLE_SIZE, self.dpi)
         for corner, (x_dir, y_dir, cursor) in CORNERS.items():
             # Üst köşeler başlık çubuğunun, alt köşeler ana alanın renginde (görünmez)
             handle = tk.Frame(
                 self.main_frame,
-                width=RESIZE_HANDLE_SIZE, height=RESIZE_HANDLE_SIZE,
+                width=size, height=size,
                 bg=theme["btn"] if y_dir < 0 else theme["bg"],
                 cursor=cursor,
             )
@@ -127,10 +132,11 @@ class ScalingMixin:
         x_dir, y_dir = state["dir"]
         dx = event.x_root - state["pointer"][0]
         dy = event.y_root - state["pointer"][1]
-        new_scale = round(scale_from_drag(state["scale"], dx, dy, x_dir, y_dir), 3)
+        new_scale = round(scale_from_drag(state["scale"], dx, dy, x_dir, y_dir, self.dpi), 3)
         if new_scale == self.settings.scale:
             return
-        self.set_scale(new_scale, *anchored_geometry(*state["origin"], state["scale"], new_scale, x_dir, y_dir)[:2])
+        origin = anchored_geometry(*state["origin"], state["scale"], new_scale, x_dir, y_dir, self.dpi)
+        self.set_scale(new_scale, *origin[:2])
 
     def _end_resize(self, event):
         if self._resize_state is not None:
@@ -139,7 +145,7 @@ class ScalingMixin:
 
     def set_scale(self, scale, x=None, y=None):
         self.settings.scale = clamp_scale(scale)
-        w, h = window_size(self.settings.scale)
+        w, h = window_size(self.settings.scale, self.dpi)
         x = self.root.winfo_x() if x is None else x
         y = self.root.winfo_y() if y is None else y
         self.root.geometry(f"{w}x{h}+{x}+{y}")

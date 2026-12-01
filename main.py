@@ -12,6 +12,7 @@ def main():
         level=logging.WARNING,
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
+    winutil.enable_dpi_awareness()
     if winutil.acquire_single_instance_lock() is None:
         root = tk.Tk()
         root.withdraw()
