@@ -9,11 +9,11 @@ bilgi bildirimleri kendiliğinden kaybolur.
 import tkinter as tk
 
 from . import winutil
-from .config import ACCENT, FONT
+from .config import FONT
 
 TOAST_SECONDS = 8
 TOAST_WIDTH = 280
-KIND_COLORS = {"afk": "#ff4444", "info": ACCENT}
+KIND_COLOR_KEYS = {"afk": "danger_strong", "info": "accent"}  # Tema anahtarları
 
 
 class NotifierMixin:
@@ -25,7 +25,7 @@ class NotifierMixin:
         """kind='afk' bildirimi kendiliğinden kapanmaz; sayaç sıfırlanınca kapanır."""
         self.dismiss_toast()
         theme = self.theme
-        accent = KIND_COLORS[kind]
+        accent = theme[KIND_COLOR_KEYS[kind]]
 
         toast = tk.Toplevel(self.root)
         toast.withdraw()

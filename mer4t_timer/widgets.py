@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 
-from .config import ACCENT, FONT, TITLE_DISPLAY_LIMIT
+from .config import FONT, TITLE_DISPLAY_LIMIT
 
 
 def shorten(text, limit=TITLE_DISPLAY_LIMIT):
@@ -69,7 +69,7 @@ def make_group(parent, title, theme, pady):
     group = tk.LabelFrame(
         parent,
         text=f" {title} ",
-        bg=theme["bg"], fg=ACCENT,
+        bg=theme["bg"], fg=theme["accent"],
         font=(FONT, 9, "bold"),
         padx=10, pady=10,
     )
@@ -98,7 +98,7 @@ def labeled_slider(group, theme, caption, from_, to, value, fmt, parse, resoluti
     tk.Label(
         group,
         text=caption,
-        bg=theme["bg"], fg="#888",
+        bg=theme["bg"], fg=theme["muted"],
         font=(FONT, 8),
     ).pack(pady=(0, 20))
 
@@ -116,6 +116,9 @@ def labeled_slider(group, theme, caption, from_, to, value, fmt, parse, resoluti
         position = (val - from_) / (to - from_)
         value_label.place(relx=0.07 + (position * 0.86), y=32, anchor="center")
 
+    extra = {}
+    if theme.get("slider_trough"):
+        extra = {"troughcolor": theme["slider_trough"], "activebackground": theme["accent"]}
     slider = tk.Scale(
         group,
         from_=from_, to=to,
@@ -124,6 +127,7 @@ def labeled_slider(group, theme, caption, from_, to, value, fmt, parse, resoluti
         command=on_move,
         bg=theme["bg"], fg=theme["fg"],
         highlightthickness=0, showvalue=0,
+        **extra,
     )
     slider.set(value)
     return slider

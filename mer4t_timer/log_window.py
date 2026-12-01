@@ -86,7 +86,7 @@ class LogWindowMixin:
             ).pack(side="left", padx=(0, 8))
         tk.Label(
             controls, text="Ayrıntı için çubukların üzerine gelin",
-            bg=theme["bg"], fg="#666", font=(FONT, 7),
+            bg=theme["bg"], fg=theme["faint"], font=(FONT, 7),
         ).pack(side="right")
         return self.chart.refresh
 
@@ -108,7 +108,7 @@ class LogWindowMixin:
             summary_frame,
             text="0 kayıt  |  Toplam: 0 dk AFK",
             font=(FONT, 8),
-            bg=theme["bg"], fg="#666",
+            bg=theme["bg"], fg=theme["faint"],
         )
         lbl_summary.pack(side="left")
 
@@ -153,7 +153,7 @@ class LogWindowMixin:
         tk.Button(
             filter_frame, text="Hepsini Göster",
             command=show_all,
-            bg="#444", fg="white",
+            bg=theme["neutral_btn"], fg="white",
             font=(FONT, 8, "bold"),
             bd=0, padx=10,
         ).pack(side="left", padx=10)
@@ -168,7 +168,7 @@ class LogWindowMixin:
         tk.Button(
             btn_row, text="🗑️ Günlüğü Temizle",
             command=self._clear_log,
-            bg="#770000", fg="white",
+            bg=theme["danger_bg"], fg="white",
             font=(FONT, 9, "bold"),
             bd=0, pady=7,
         ).pack(side="left", fill="x", expand=True, padx=(0, 4))
@@ -176,7 +176,7 @@ class LogWindowMixin:
         tk.Button(
             btn_row, text="📤 CSV'ye Aktar",
             command=lambda: self._export_csv(detail_tree),
-            bg="#1a4d6e", fg="white",
+            bg=theme["info_bg"], fg="white",
             font=(FONT, 9, "bold"),
             bd=0, pady=7,
         ).pack(side="left", fill="x", expand=True, padx=4)
@@ -184,7 +184,7 @@ class LogWindowMixin:
         tk.Button(
             btn_row, text="📁 Klasörü Aç",
             command=self._open_data_folder,
-            bg="#444", fg="white",
+            bg=theme["neutral_btn"], fg="white",
             font=(FONT, 9, "bold"),
             bd=0, pady=7,
         ).pack(side="left", fill="x", expand=True, padx=(4, 0))

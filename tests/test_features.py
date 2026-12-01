@@ -184,6 +184,42 @@ class ChartTests(AppFeatureTestCase):
         self.assertTrue(chart.canvas.find_withtag("tip"))
 
 
+class ThemeTests(AppFeatureTestCase):
+    def test_all_themes_define_every_color(self):
+        from mer4t_timer.config import THEME_LABELS, THEMES
+        keys = set(THEMES["dark"])
+        for name, theme in THEMES.items():
+            self.assertEqual(set(theme), keys, f"{name} temasında eksik/fazla renk")
+        self.assertEqual(set(THEME_LABELS), set(THEMES))
+
+    def test_cycle_and_selector(self):
+        self.assertEqual(self.app.settings.current_theme, "dark")
+        self.app.toggle_theme()
+        self.assertEqual(self.app.settings.current_theme, "light")
+        self.app.toggle_theme()
+        self.assertEqual(self.app.settings.current_theme, "purple")
+        self.app.open_settings_window()
+        self.app.theme_var.set("dark")
+        self.app.set_theme(self.app.theme_var.get())
+        self.root.update()
+        self.assertEqual(self.app.settings.current_theme, "dark")
+        self.assertTrue(self.app.settings_win.winfo_exists())
+
+    def test_purple_widgets_and_back(self):
+        default_trough = self.app.style.lookup("Vertical.TScrollbar", "troughcolor")
+        self.app.set_theme("purple")
+        self.app.show_afk_log_window()
+        self.app.open_break_window()
+        self.app.notify("AFK!", "deneme", kind="afk")
+        self.root.update()
+        self.assertEqual(self.app.main_frame.cget("bg"), "#2a2a48")
+        self.assertEqual(self.app.style.lookup("Vertical.TScrollbar", "troughcolor"), "#22223c")
+        self.app.set_theme("dark")
+        self.root.update()
+        self.assertEqual(self.app.style.lookup("Vertical.TScrollbar", "troughcolor"), default_trough)
+        self.assertEqual(self.app.main_frame.cget("bg"), "#1e1e1e")
+
+
 class TrayTests(AppFeatureTestCase):
     use_tray = True
 

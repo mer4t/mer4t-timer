@@ -281,12 +281,44 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         theme = self.theme
         self.style = ttk.Style()
         self.style.theme_use("default")
+        if not hasattr(self, "_style_defaults"):
+            # İlk açılıştaki varsayılanlar: tema değişince geri yüklemek için
+            options = ("background", "troughcolor", "arrowcolor", "bordercolor")
+            self._style_defaults = {
+                "combo_map": {opt: self.style.map("TCombobox", opt) for opt in
+                              ("fieldbackground", "foreground", "selectbackground", "selectforeground")},
+                "scrollbar": {orient: {opt: value for opt in options
+                                       if (value := self.style.lookup(f"{orient}.TScrollbar", opt))}
+                              for orient in ("Vertical", "Horizontal")},
+            }
         self.style.configure(
             "TCombobox",
-            fieldbackground="white",
-            foreground="black",
-            background="#ccc",
+            fieldbackground=theme["combo_field"],
+            foreground=theme["combo_fg"],
+            background=theme["combo_bg"],
         )
+        # Açılır listenin kendisi (Tk seçenek veritabanı; tema değişince güncellenir)
+        self.root.option_add("*TCombobox*Listbox.background", theme["combo_field"])
+        self.root.option_add("*TCombobox*Listbox.foreground", theme["combo_fg"])
+        if theme["scrollbar_bg"] is not None:
+            # Bu temada kaydırma çubukları ve salt okunur açılır kutular da temaya uyar
+            self.style.map(
+                "TCombobox",
+                fieldbackground=[("readonly", theme["combo_field"])],
+                foreground=[("readonly", theme["combo_fg"])],
+                selectbackground=[("readonly", theme["combo_field"])],
+                selectforeground=[("readonly", theme["combo_fg"])],
+            )
+            for orient in ("Vertical", "Horizontal"):
+                self.style.configure(
+                    f"{orient}.TScrollbar", background=theme["scrollbar_bg"],
+                    troughcolor=theme["bar_trough"], arrowcolor=theme["fg"], bordercolor=theme["bg"],
+                )
+        else:
+            # Bu temadan önce mor tema seçildiyse varsayılan görünüme geri dön
+            self.style.map("TCombobox", **self._style_defaults["combo_map"])
+            for orient, options in self._style_defaults["scrollbar"].items():
+                self.style.configure(f"{orient}.TScrollbar", **options)
         self.style.configure(
             "TProgressbar",
             thickness=PROGRESS_BAR_THICKNESS,
@@ -324,9 +356,9 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.style.map(
             "TNotebook.Tab",
             background=[("selected", theme["bg"])],
-            foreground=[("selected", "#00cc44")],
+            foreground=[("selected", theme["accent_text"])],
         )
-        for color_name, color in (("green", "#00FF00"), ("yellow", "#FFFF00"), ("red", "#FF0000")):
+        for color_name, color in (("green", theme["ok"]), ("yellow", theme["warn"]), ("red", theme["bad"])):
             self.style.configure(
                 f"{color_name}.Horizontal.TProgressbar",
                 background=color,
@@ -341,7 +373,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.main_frame = tk.Frame(
             self.root,
             bg=self.theme["bg"],
-            highlightbackground="#444",
+            highlightbackground=self.theme["border"],
             highlightthickness=1,
         )
         self.main_frame.pack(fill="both", expand=True)
@@ -363,7 +395,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             text=self.settings.app_name,
             font=self.fonts["title"],
             bg=theme["btn"],
-            fg="#aaa",
+            fg=theme["title_fg"],
         )
         self.lbl_title.pack(side="left", padx=10)
         self._register_scaled(self.lbl_title, pack={"padx": 10})
@@ -376,7 +408,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             bd=0,
             command=self.confirm_exit,
             font=self.fonts["close"],
-            activebackground="#ff4444",
+            activebackground=theme["danger_strong"],
         )
         close_button.pack(side="right", padx=5)
         self._register_scaled(close_button, pack={"padx": 5})
@@ -385,7 +417,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             self.title_bar,
             text="⠿",
             bg=theme["btn"],
-            fg="#888",
+            fg=theme["muted"],
             font=self.fonts["grip"],
             cursor="fleur",
         )
@@ -407,7 +439,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             text="ENTER",
             font=self.fonts["counter"],
             bg=theme["bg"],
-            fg="#00FF00",
+            fg=theme["ok"],
         )
         self.lbl_counter.pack(pady=(12, 0))
         self._register_scaled(self.lbl_counter, pack={"pady": (12, 0)})
@@ -428,7 +460,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             text=IDLE_HINT,
             font=self.fonts["target"],
             bg=theme["bg"],
-            fg="#ffaa00",
+            fg=theme["hint"],
         )
         self.lbl_target.pack()
         self.lbl_target.bind("<Button-1>", self._on_target_label_click)
@@ -472,7 +504,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             text="Enter: 0  |  AFK bugün: 0",
             font=self.fonts["stats"],
             bg=theme["bg"],
-            fg="#666",
+            fg=theme["faint"],
         )
         self.lbl_stats.pack()
 
@@ -553,11 +585,11 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
     def _refresh_target_label(self):
         """Durum yazısı: yönetici penceresi uyarısı > kilitli yer > başlama ipucu."""
         if self._input_blocked:
-            self.lbl_target.config(text=BLOCKED_HINT, fg="#ff6666", cursor="hand2")
+            self.lbl_target.config(text=BLOCKED_HINT, fg=self.theme["danger"], cursor="hand2")
         elif self.target_place is not None:
-            self.lbl_target.config(text=f"Kilitli: {self._target_description()}", fg="#888", cursor="")
+            self.lbl_target.config(text=f"Kilitli: {self._target_description()}", fg=self.theme["muted"], cursor="")
         else:
-            self.lbl_target.config(text=IDLE_HINT, fg="#ffaa00", cursor="")
+            self.lbl_target.config(text=IDLE_HINT, fg=self.theme["hint"], cursor="")
 
     def _on_target_label_click(self, event=None):
         if self._input_blocked:
@@ -650,11 +682,11 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
 
         ratio = self.counter / limit
         if ratio < 0.5:
-            color, bar_style = "#00FF00", "green.Horizontal.TProgressbar"
+            color, bar_style = self.theme["ok"], "green.Horizontal.TProgressbar"
         elif ratio < 0.8:
-            color, bar_style = "#FFFF00", "yellow.Horizontal.TProgressbar"
+            color, bar_style = self.theme["warn"], "yellow.Horizontal.TProgressbar"
         else:
-            color, bar_style = "#FF0000", "red.Horizontal.TProgressbar"
+            color, bar_style = self.theme["bad"], "red.Horizontal.TProgressbar"
 
         self.lbl_counter.config(fg=color)
         self.progress.config(style=bar_style)
@@ -733,8 +765,14 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.update_stats()
 
     def toggle_theme(self):
-        self.settings.current_theme = "light" if self.settings.current_theme == "dark" else "dark"
-        self.apply_theme_to_all()
+        """Sıradaki temaya geçer (Koyu → Açık → Mor Gece → Koyu)."""
+        names = list(THEMES)
+        self.set_theme(names[(names.index(self.settings.current_theme) + 1) % len(names)])
+
+    def set_theme(self, name):
+        if name in THEMES and name != self.settings.current_theme:
+            self.settings.current_theme = name
+            self.apply_theme_to_all()
 
     def apply_theme_to_all(self):
         # Açık günlük/mola pencereleri eski temada kalmasın: kapatılıp yeniden açılır

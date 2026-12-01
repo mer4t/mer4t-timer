@@ -3,7 +3,7 @@ import tkinter as tk
 from datetime import datetime, timedelta
 from tkinter import messagebox, ttk
 
-from .config import ACCENT, FONT
+from .config import FONT
 from .widgets import format_hms, two_digit_range, window_alive
 
 DURATION_CHOICES = ["5", "10", "15", "20", "30", "45", "60"]
@@ -24,13 +24,13 @@ class BreakWindowMixin:
         if self.break_active and self.break_end_time:
             total_secs = max(0, int((self.break_end_time - datetime.now()).total_seconds()))
             return ("🟢", "Mola Aktif",
-                    f"Kalan: {total_secs // 60:02d}:{total_secs % 60:02d}", "#00cc44")
+                    f"Kalan: {total_secs // 60:02d}:{total_secs % 60:02d}", self.theme["accent_text"])
         if self.break_start_time:
             total_secs = max(0, int((self.break_start_time - datetime.now()).total_seconds()))
             planned_str = self.break_start_time.strftime("%H:%M")
             return ("🟡", f"Planlandı — {planned_str}",
-                    f"Başlamasına: {format_hms(total_secs)}", "#ffbb00")
-        return "⚪", "Mola Yok", "Henüz mola planlanmadı", "#666"
+                    f"Başlamasına: {format_hms(total_secs)}", self.theme["warn_text"])
+        return "⚪", "Mola Yok", "Henüz mola planlanmadı", self.theme["faint"]
 
     def open_break_window(self):
         win = self.open_child_window("mola_win", "Mola Yönetimi", 250, 360)
@@ -42,29 +42,29 @@ class BreakWindowMixin:
             win,
             text="☕ MOLA YÖNETİMİ",
             font=(FONT, 10, "bold"),
-            bg=theme["bg"], fg="#aaa",
+            bg=theme["bg"], fg=theme["title_fg"],
         ).pack(pady=(14, 6))
 
         self._build_break_status(win)
 
-        tk.Frame(win, bg="#333", height=1).pack(fill="x", padx=15, pady=(0, 8))
+        tk.Frame(win, bg=theme["separator"], height=1).pack(fill="x", padx=15, pady=(0, 8))
         self._build_break_form(win, theme)
 
-        tk.Frame(win, bg="#333", height=1).pack(fill="x", padx=15, pady=(10, 0))
+        tk.Frame(win, bg=theme["separator"], height=1).pack(fill="x", padx=15, pady=(10, 0))
         tk.Label(
             win,
             text=f"Bu oturumda yapılan mola: {self.session_break_count}",
             font=(FONT, 7),
-            bg=theme["bg"], fg="#555",
+            bg=theme["bg"], fg=theme["faint"],
         ).pack(pady=(5, 8))
 
     def _build_break_status(self, win):
         if self.break_active:
-            card_bg = "#1a2e1a"
+            card_bg = self.theme["card_active"]
         elif self.break_start_time:
-            card_bg = "#2e2a1a"
+            card_bg = self.theme["card_planned"]
         else:
-            card_bg = "#252525"
+            card_bg = self.theme["card_idle"]
         status_frame = tk.Frame(win, bg=card_bg, padx=12, pady=10)
         status_frame.pack(fill="x", padx=15, pady=(0, 10))
 
@@ -79,7 +79,7 @@ class BreakWindowMixin:
             status_frame,
             text=detail,
             font=(FONT, 8),
-            bg=card_bg, fg="#999",
+            bg=card_bg, fg=self.theme["muted"],
         ).pack(anchor="w", pady=(2, 0))
 
         if self.break_active or self.break_start_time:
@@ -87,7 +87,7 @@ class BreakWindowMixin:
                 status_frame,
                 text="✕ Molayı İptal Et",
                 command=self.cancel_break,
-                bg="#550000", fg="#ff6666",
+                bg=self.theme["danger_soft_bg"], fg=self.theme["danger"],
                 font=(FONT, 8, "bold"),
                 bd=0, pady=4, cursor="hand2",
             ).pack(fill="x", pady=(8, 0))
@@ -97,7 +97,7 @@ class BreakWindowMixin:
             win,
             text="Yeni Mola Kur",
             font=(FONT, 8, "bold"),
-            bg=theme["bg"], fg="#888",
+            bg=theme["bg"], fg=theme["muted"],
         ).pack()
 
         time_frame = tk.Frame(win, bg=theme["bg"])
@@ -156,7 +156,7 @@ class BreakWindowMixin:
         tk.Button(
             win, text="MOLAYI KUR",
             command=schedule_break,
-            bg=ACCENT, fg="white",
+            bg=theme["accent"], fg="white",
             font=(FONT, 9, "bold"),
             bd=0, padx=20, pady=8, cursor="hand2",
         ).pack(pady=(6, 0))

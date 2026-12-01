@@ -4,7 +4,7 @@ import tkinter as tk
 import keyboard
 
 from . import autostart
-from .config import ALPHA_MAX, ALPHA_MIN, APP_VERSION, FONT, LIMIT_MAX, LIMIT_MIN
+from .config import ALPHA_MAX, ALPHA_MIN, APP_VERSION, FONT, LIMIT_MAX, LIMIT_MIN, THEME_LABELS
 from .place import PRECISION_LABELS, PRECISIONS
 from .widgets import action_button, labeled_slider, make_group, scrollable_area, window_alive
 
@@ -31,7 +31,7 @@ class SettingsWindowMixin:
         self.settings_body = scrollable_area(win, theme["bg"])
         tk.Label(
             self.settings_body, text="Değişiklikler anında uygulanır ve kaydedilir.",
-            bg=theme["bg"], fg="#666", font=(FONT, 7),
+            bg=theme["bg"], fg=theme["faint"], font=(FONT, 7),
         ).pack(pady=(10, 0))
         self._build_settings_name_group(theme)
         self._build_settings_tracking_group(theme)
@@ -54,9 +54,9 @@ class SettingsWindowMixin:
             bd=0,
             insertbackground=theme["fg"],
         ).pack(pady=(10, 2), fill="x", ipady=3)
-        name_error = tk.Label(group, text="", bg=theme["bg"], fg="#ff6666", font=(FONT, 7))
+        name_error = tk.Label(group, text="", bg=theme["bg"], fg=theme["danger"], font=(FONT, 7))
         name_error.pack()
-        tk.Label(group, text=f"Sürüm {APP_VERSION}", bg=theme["bg"], fg="#666", font=(FONT, 7)).pack()
+        tk.Label(group, text=f"Sürüm {APP_VERSION}", bg=theme["bg"], fg=theme["faint"], font=(FONT, 7)).pack()
 
         def on_name_change(*args):
             new_name = self.name_var.get()
@@ -102,7 +102,7 @@ class SettingsWindowMixin:
     def _build_precision_selector(self, group, theme):
         tk.Label(
             group, text="Kilit hassasiyeti",
-            bg=theme["bg"], fg="#888", font=(FONT, 8),
+            bg=theme["bg"], fg=theme["muted"], font=(FONT, 8),
         ).pack(pady=(10, 2))
 
         row = tk.Frame(group, bg=theme["bg"])
@@ -110,7 +110,7 @@ class SettingsWindowMixin:
         self.precision_var = tk.StringVar(value=self.settings.lock_precision)
         hint = tk.Label(
             group, text=PRECISION_HINTS[self.settings.lock_precision],
-            bg=theme["bg"], fg="#666", font=(FONT, 7),
+            bg=theme["bg"], fg=theme["faint"], font=(FONT, 7),
         )
 
         def on_change():
@@ -153,12 +153,23 @@ class SettingsWindowMixin:
         )
         alpha_slider.pack(fill="x", pady=(5, 15))
 
+        tk.Label(group, text="Tema", bg=theme["bg"], fg=theme["muted"], font=(FONT, 8)).pack(pady=(0, 2))
+        row = tk.Frame(group, bg=theme["bg"])
+        row.pack()
+        self.theme_var = tk.StringVar(value=self.settings.current_theme)
+
         def apply_theme():
             # Ayarlar penceresi de kapanmadan yeni temayla yeniden çizilir
-            self.toggle_theme()
+            self.set_theme(self.theme_var.get())
             self.save_settings()
 
-        action_button(group, "🌍 Tema Değiştir", apply_theme, theme, pady=8).pack(fill="x")
+        for name, label in THEME_LABELS.items():
+            tk.Radiobutton(
+                row, text=label, value=name, variable=self.theme_var, command=apply_theme,
+                bg=theme["bg"], fg=theme["fg"], selectcolor=theme["btn"],
+                activebackground=theme["bg"], activeforeground=theme["fg"],
+                font=(FONT, 9), cursor="hand2",
+            ).pack(side="left", padx=4)
 
     def _build_settings_sound_group(self, theme):
         group = make_group(self.settings_body, "Ses Ayarları", theme, pady=5)
@@ -190,7 +201,7 @@ class SettingsWindowMixin:
         if self.tray is not None:
             hints.append("— butonu sayacı saatin yanındaki tepsiye gizler")
         for hint in hints:
-            tk.Label(group, text=hint, bg=theme["bg"], fg="#666", font=(FONT, 7), anchor="w").pack(fill="x")
+            tk.Label(group, text=hint, bg=theme["bg"], fg=theme["faint"], font=(FONT, 7), anchor="w").pack(fill="x")
 
     def _apply_autostart(self):
         if not autostart.set_enabled(self.autostart_var.get()):
@@ -214,14 +225,14 @@ class SettingsWindowMixin:
 
         tk.Label(
             info_row, text="Mevcut tuş:",
-            font=(FONT, 8), bg=theme["bg"], fg="#888",
+            font=(FONT, 8), bg=theme["bg"], fg=theme["muted"],
         ).pack(side="left")
 
         self.lbl_current_key = tk.Label(
             info_row,
             text=self.settings.trigger_key.upper(),
             font=("Consolas", 10, "bold"),
-            bg=theme["btn"], fg="#00cc44",
+            bg=theme["btn"], fg=theme["accent_text"],
             padx=8, pady=2,
         )
         self.lbl_current_key.pack(side="left", padx=(6, 0))
@@ -233,13 +244,13 @@ class SettingsWindowMixin:
             group,
             text="Butona bas, ardından istediğin tuşa bas.",
             font=(FONT, 7),
-            bg=theme["bg"], fg="#555",
+            bg=theme["bg"], fg=theme["faint"],
         )
         self.lbl_key_hint.pack(pady=(4, 0))
 
     def _start_key_listen(self):
-        self.btn_listen_key.config(text="⌨️ Bekleniyor...", bg="#1a4d1a")
-        self.lbl_key_hint.config(text="Şimdi bir tuşa bas...", fg="#ffbb00")
+        self.btn_listen_key.config(text="⌨️ Bekleniyor...", bg=self.theme["listen_bg"])
+        self.lbl_key_hint.config(text="Şimdi bir tuşa bas...", fg=self.theme["warn_text"])
         self.settings_win.after(100, self._capture_next_key)
 
     def _capture_next_key(self):
@@ -275,5 +286,5 @@ class SettingsWindowMixin:
             self.btn_listen_key.config(text="🎹 Tuşu Dinle", bg=self.theme["btn"])
         if window_alive(getattr(self, "lbl_key_hint", None)):
             self.lbl_key_hint.config(
-                text=f"✓ Kaydedildi: {self.settings.trigger_key.upper()}", fg="#00cc44",
+                text=f"✓ Kaydedildi: {self.settings.trigger_key.upper()}", fg=self.theme["accent_text"],
             )
