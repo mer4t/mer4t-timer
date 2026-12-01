@@ -16,6 +16,9 @@ Bir yerde tetik tuşuna (varsayılan: Enter) bastığında sayaç o yere kilitle
   Yazı kutusu Windows UI Automation ile tanınır. Alanlarını göstermeyen programlarda (çoğu oyun) otomatik olarak sekme seviyesinde çalışır.
 - Ayarlanabilir uyarı limiti, saydamlık, koyu/açık tema ve sesli uyarı
 - Tetik tuşunu değiştirebilme
+- Odak çalmayan bildirimler: AFK uyarısı ve mola mesajları sayacın yanında belirir, yazdığın yere karışmaz
+- Gerçek geçen süreyle sayım (bilgisayar uykudayken geçen süre de dahil)
+- Yönetici olarak çalışan pencerelerde uyarı: Windows bu pencerelerdeki tuşları normal programlara göstermez; sayaç bunu algılar, yanlışlıkla AFK saymaz ve tek tıkla yönetici olarak yeniden başlatılabilir
 - AFK günlüğü: tarih filtresi, günlük özet, CSV'ye aktarma
 - Mola planlama ve geri sayım
 - Aynı anda tek kopya çalışır
@@ -55,6 +58,7 @@ Arayüz testleri programı geçici bir klasörde açar; gerçek ayar ve günlük
 | `mer4t_timer/place.py` | Kilitlenilen yerin parmak izi ve eşleştirme |
 | `mer4t_timer/focus_reader.py` | Odaklı yazı kutusunu okuyan arka plan thread'i |
 | `mer4t_timer/scaling.py` | Köşeden orantılı boyutlandırma |
+| `mer4t_timer/notifier.py` | Odak çalmayan bildirimler |
 | `mer4t_timer/settings_window.py` | Ayarlar penceresi |
 | `mer4t_timer/log_window.py` | AFK günlüğü penceresi |
 | `mer4t_timer/break_window.py` | Mola penceresi |

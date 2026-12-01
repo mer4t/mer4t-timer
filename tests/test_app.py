@@ -10,6 +10,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
+import win32con
 import win32gui
 
 from mer4t_timer import app as app_module
@@ -46,6 +47,8 @@ class AppTestCase(unittest.TestCase):
             mock.patch("tkinter.messagebox.showwarning", lambda *a, **k: self.shown.append("warn")),
             mock.patch("tkinter.messagebox.showinfo", lambda *a, **k: self.shown.append("info")),
             mock.patch("tkinter.messagebox.askyesno", lambda *a, **k: True),
+            # Testi çalıştıran bilgisayarda öndeki pencere yönetici olsa da sonuç değişmesin
+            mock.patch("mer4t_timer.winutil.input_blocked", lambda hwnd: False),
         ]
         for p in patches:
             p.start()
@@ -65,6 +68,14 @@ class AppTestCase(unittest.TestCase):
 
     def records(self):
         return self.app.afk_log.read_records()
+
+    def advance(self, seconds, extra_wall=0.0):
+        """Zamanı ileri sarar: son tikten bu yana `seconds` geçmiş gibi.
+        extra_wall: bilgisayarın uykuda kaldığı süre (sadece duvar saati ilerler)."""
+        self.app._last_mono -= seconds
+        self.app._last_wall -= seconds + extra_wall
+        self.app.update_clock()
+        self.root.update()
 
 
 class CounterTests(AppTestCase):
@@ -125,13 +136,47 @@ class CounterTests(AppTestCase):
         self.assertEqual(self.records()[-1][2:], [str(self.app.settings.warning_limit + 3), "(2) Başlık | çizgi"])
         self.assertIn("AFK bugün: 2", self.app.lbl_stats.cget("text"))
 
-    def test_warning_at_limit(self):
+    def test_warning_is_a_toast_that_does_not_take_focus(self):
         self.trigger(self.hwnd, "A")
         self.app.counter = self.app.settings.warning_limit - 1
-        self.app.update_clock()
-        self.app._poll_queue()
-        self.root.update()
-        self.assertIn("warn", self.shown)
+        self.advance(1.2)
+        self.assertEqual(self.app._toast_kind, "afk")
+        self.assertEqual(self.shown, [], "klasik açılır pencere kullanılmamalı")
+        toast_hwnd = int(self.app._toast.wm_frame(), 16)
+        style = win32gui.GetWindowLong(toast_hwnd, win32con.GWL_EXSTYLE)
+        self.assertTrue(style & win32con.WS_EX_NOACTIVATE)
+        self.assertNotEqual(win32gui.GetForegroundWindow(), toast_hwnd)
+        # Enter'a basınca uyarı kendiliğinden kapanır
+        self.trigger(self.hwnd, "A")
+        self.assertIsNone(self.app._toast)
+
+    def test_counter_uses_real_elapsed_time(self):
+        self.trigger(self.hwnd, "A")
+        self.advance(10)  # Tek tik, ama 10 sn geçmiş (zamanlayıcı gecikmesi)
+        self.assertEqual(self.app.counter, 10)
+
+    def test_sleep_time_is_counted(self):
+        self.trigger(self.hwnd, "A")
+        self.advance(1, extra_wall=600)  # Bilgisayar 10 dk uykudaydı
+        self.assertEqual(self.app.counter, 601)
+
+    def test_paused_time_is_not_counted(self):
+        self.trigger(self.hwnd, "A")
+        self.app.counter = 5
+        self.app.toggle_running()
+        self.advance(30)
+        self.app.toggle_running()
+        self.advance(0)
+        self.assertEqual(self.app.counter, 5)
+
+    def test_warning_once_even_if_limit_is_skipped(self):
+        self.trigger(self.hwnd, "A")
+        self.app.counter = self.app.settings.warning_limit - 5
+        self.advance(20)  # Limit tam değerinde görülmeden aşıldı
+        self.assertEqual(self.app._toast_kind, "afk")
+        self.app.dismiss_toast()
+        self.advance(1)
+        self.assertIsNone(self.app._toast, "uyarı ikinci kez çıkmamalı")
 
     def test_pause_logs_pending_afk(self):
         self.trigger(self.hwnd, "A")
@@ -167,6 +212,8 @@ class BreakTests(AppTestCase):
         self.assertTrue(self.app.break_active)
         self.assertEqual(len(self.records()), before + 1)
         self.assertTrue(self.app.lbl_title.cget("text").startswith("☕"))
+        self.assertEqual(self.app._toast_kind, "info")
+        self.assertIsNotNone(self.app._toast_timer, "mola bildirimi kendiliğinden kapanmalı")
 
         self.app.counter = 33
         self.app.break_end_time = datetime.now() - timedelta(seconds=1)
@@ -224,6 +271,82 @@ class WindowTests(AppTestCase):
         self.assertTrue(os.path.exists(self.app.settings_file))
 
 
+class AdminWindowTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.blocked = False
+        for p in (mock.patch("mer4t_timer.winutil.input_blocked", lambda hwnd: self.blocked),
+                  mock.patch("mer4t_timer.winutil.foreground_window", lambda: self.hwnd)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def block(self, blocked):
+        self.blocked = blocked
+
+    def test_warns_and_stops_counting(self):
+        self.trigger(self.hwnd, "Yönetici programı")
+        self.app.counter = 3
+        self.block(True)
+        self.advance(100)
+        self.assertIn("Yönetici", self.app.lbl_target.cget("text"))
+        self.assertEqual(self.app.counter, 3, "tuşlar görülemezken AFK sayılmamalı")
+
+    def test_warning_clears_when_window_changes(self):
+        self.block(True)
+        self.advance(1)
+        self.assertIn("Yönetici", self.app.lbl_target.cget("text"))
+        self.block(False)
+        self.advance(1)
+        self.assertEqual(self.app.lbl_target.cget("text"), app_module.IDLE_HINT)
+
+    def test_click_restarts_as_admin(self):
+        self.block(True)
+        self.advance(1)
+        with mock.patch("mer4t_timer.winutil.relaunch_as_admin", return_value=True) as relaunch, \
+                mock.patch("mer4t_timer.winutil.release_single_instance_lock") as release, \
+                mock.patch.object(self.app, "close") as close:
+            self.app._on_target_label_click()
+        relaunch.assert_called_once()
+        release.assert_called_once()
+        close.assert_called_once()
+
+    def test_declined_restart_keeps_running(self):
+        self.block(True)
+        self.advance(1)
+        with mock.patch("mer4t_timer.winutil.relaunch_as_admin", return_value=False), \
+                mock.patch("mer4t_timer.winutil.release_single_instance_lock"), \
+                mock.patch("mer4t_timer.winutil.acquire_single_instance_lock") as reacquire, \
+                mock.patch.object(self.app, "close") as close:
+            self.app._on_target_label_click()
+        close.assert_not_called()
+        reacquire.assert_called_once()
+
+
+class SmallScreenTests(AppTestCase):
+    def open_settings_on_screen(self, screen_height):
+        with mock.patch("tkinter.Misc.winfo_screenheight", lambda widget: screen_height):
+            self.app.open_settings_window()
+        self.root.update()
+        return self.app.settings_win
+
+    def test_settings_scroll_on_small_screen(self):
+        win = self.open_settings_on_screen(768)
+        self.assertEqual(win.winfo_height(), 688)
+        canvas = self.app.settings_body.canvas
+        scrollbars = [w for w in win.winfo_children() if w.winfo_class() == "TScrollbar"]
+        self.assertTrue(scrollbars and scrollbars[0].winfo_ismapped(), "kaydırma çubuğu görünmeli")
+        # En alta kaydırınca son bölüm (tetik tuş ipucu) görünür olmalı
+        canvas.yview_moveto(1.0)
+        self.root.update()
+        hint = self.app.lbl_key_hint
+        self.assertLessEqual(hint.winfo_rooty() + hint.winfo_height(), win.winfo_rooty() + win.winfo_height())
+
+    def test_no_scrollbar_on_large_screen(self):
+        win = self.open_settings_on_screen(1440)
+        scrollbars = [w for w in win.winfo_children() if w.winfo_class() == "TScrollbar"]
+        self.assertFalse(scrollbars and scrollbars[0].winfo_ismapped())
+
+
 class BrokenSettingsTests(AppTestCase):
     settings = {"current_theme": "pembe", "warning_limit": "abc", "alpha_val": 5,
                 "last_x": 99999, "last_y": 99999, "trigger_key": "olmayan_tus"}
@@ -232,6 +355,20 @@ class BrokenSettingsTests(AppTestCase):
         s = self.app.settings
         self.assertEqual((s.current_theme, s.warning_limit, s.alpha_val, s.trigger_key, s.last_x),
                          ("dark", 50, 1.0, "enter", None))
+
+
+class ElevationTests(unittest.TestCase):
+    def test_own_process_elevation_is_readable(self):
+        own = winutil.is_process_elevated()
+        self.assertIn(own, (True, False))
+        self.assertEqual(winutil.is_process_elevated(os.getpid()), own)
+
+    def test_own_window_is_not_blocked(self):
+        hwnd = win32gui.CreateWindowEx(0, "STATIC", "t", 0, 0, 0, 10, 10, 0, 0, 0, None)
+        try:
+            self.assertFalse(winutil.input_blocked(hwnd))
+        finally:
+            win32gui.DestroyWindow(hwnd)
 
 
 class SingleInstanceTests(unittest.TestCase):

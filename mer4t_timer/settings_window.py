@@ -6,7 +6,7 @@ import keyboard
 
 from .config import ALPHA_MAX, ALPHA_MIN, FONT, LIMIT_MAX, LIMIT_MIN
 from .place import PRECISION_LABELS, PRECISIONS
-from .widgets import action_button, labeled_slider, make_group, window_alive
+from .widgets import action_button, labeled_slider, make_group, scrollable_area, window_alive
 
 APP_NAME_MAX_LENGTH = 15
 IGNORED_KEYS = ("shift", "ctrl", "alt", "windows", "caps lock")
@@ -27,6 +27,8 @@ class SettingsWindowMixin:
         if win is None:
             return
         theme = self.theme
+        # Küçük ekranlarda (ör. 1366x768, %150 ölçek) pencere kısalır; içerik kaydırılabilir
+        self.settings_body = scrollable_area(win, theme["bg"])
         self._build_settings_name_group(theme)
         self._build_settings_tracking_group(theme)
         self._build_settings_appearance_group(theme)
@@ -34,7 +36,7 @@ class SettingsWindowMixin:
         self._build_settings_key_group(theme)
 
     def _build_settings_name_group(self, theme):
-        group = make_group(self.settings_win, "Uygulama Kimliği", theme, pady=15)
+        group = make_group(self.settings_body, "Uygulama Kimliği", theme, pady=15)
 
         name_entry = tk.Entry(
             group,
@@ -65,7 +67,7 @@ class SettingsWindowMixin:
         action_button(group, "İsmi Kaydet", save_name, theme, pady=5).pack(fill="x")
 
     def _build_settings_tracking_group(self, theme):
-        group = make_group(self.settings_win, "Takip Ayarları", theme, pady=5)
+        group = make_group(self.settings_body, "Takip Ayarları", theme, pady=5)
 
         limit_slider = labeled_slider(
             group, theme, "Uyarı Limiti (Saniye)",
@@ -119,7 +121,7 @@ class SettingsWindowMixin:
         self.save_settings()
 
     def _build_settings_appearance_group(self, theme):
-        group = make_group(self.settings_win, "Görünüm", theme, pady=15)
+        group = make_group(self.settings_body, "Görünüm", theme, pady=15)
 
         def apply_alpha(raw):
             # Saydamlık kaydırıldıkça anında uygulanır
@@ -145,7 +147,7 @@ class SettingsWindowMixin:
         action_button(group, "🌍 Tema Değiştir", apply_theme, theme, pady=8).pack(fill="x")
 
     def _build_settings_sound_group(self, theme):
-        group = make_group(self.settings_win, "Ses Ayarları", theme, pady=5)
+        group = make_group(self.settings_body, "Ses Ayarları", theme, pady=5)
         self.btn_sound_toggle = action_button(
             group, sound_label(self.settings.sound_enabled), self.toggle_sound, theme, pady=8,
         )
@@ -158,7 +160,7 @@ class SettingsWindowMixin:
         self.save_settings()
 
     def _build_settings_key_group(self, theme):
-        group = make_group(self.settings_win, "Tetik Tuş", theme, pady=5)
+        group = make_group(self.settings_body, "Tetik Tuş", theme, pady=5)
 
         info_row = tk.Frame(group, bg=theme["bg"])
         info_row.pack(fill="x", pady=(0, 8))

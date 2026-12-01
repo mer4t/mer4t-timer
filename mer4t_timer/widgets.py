@@ -1,5 +1,6 @@
 """Birden çok pencerede tekrar eden arayüz parçaları ve biçimlendirme yardımcıları."""
 import tkinter as tk
+from tkinter import ttk
 
 from .config import ACCENT, FONT, TITLE_DISPLAY_LIMIT
 
@@ -22,6 +23,45 @@ def two_digit_range(start, stop):
 
 def window_alive(win):
     return win is not None and win.winfo_exists()
+
+
+def scrollable_area(parent, bg):
+    """Dikey kaydırılabilir alan; içerik sığmazsa kaydırma çubuğu belirir.
+
+    İçeriğin yerleştirileceği çerçeveyi döndürür. Fare tekerleği pencerenin
+    her yerinde çalışır.
+    """
+    canvas = tk.Canvas(parent, bg=bg, highlightthickness=0, bd=0)
+    scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+    inner = tk.Frame(canvas, bg=bg)
+    window_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+    canvas.configure(yscrollcommand=scrollbar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+
+    def needs_scroll():
+        return inner.winfo_reqheight() > canvas.winfo_height()
+
+    def refresh(event=None):
+        canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+        if needs_scroll() and not scrollbar.winfo_ismapped():
+            scrollbar.pack(side="right", fill="y", before=canvas)
+        elif not needs_scroll() and scrollbar.winfo_ismapped():
+            scrollbar.pack_forget()
+            canvas.yview_moveto(0)
+
+    def on_canvas_resize(event):
+        canvas.itemconfigure(window_id, width=event.width)  # İçerik genişliği pencereyi takip etsin
+        refresh()
+
+    def on_wheel(event):
+        if needs_scroll():
+            canvas.yview_scroll(int(-event.delta / 120), "units")
+
+    inner.bind("<Configure>", refresh)
+    canvas.bind("<Configure>", on_canvas_resize)
+    parent.winfo_toplevel().bind("<MouseWheel>", on_wheel)
+    inner.canvas = canvas  # Testler ve kaydırma için
+    return inner
 
 
 def make_group(parent, title, theme, pady):

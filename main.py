@@ -12,8 +12,7 @@ def main():
         level=logging.WARNING,
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
-    instance_lock = winutil.acquire_single_instance_lock()
-    if instance_lock is None:
+    if winutil.acquire_single_instance_lock() is None:
         root = tk.Tk()
         root.withdraw()
         messagebox.showinfo("Sayaç", "Program zaten açık.")

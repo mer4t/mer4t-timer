@@ -3,6 +3,7 @@ import logging
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -21,6 +22,7 @@ from .config import (
 )
 from .focus_reader import FocusReader
 from .log_window import LogWindowMixin
+from .notifier import NotifierMixin
 from .place import places_match
 from .scaling import ScalingMixin, window_size
 from .settings_window import SettingsWindowMixin
@@ -28,9 +30,11 @@ from .storage import AfkLog, Settings, prepare_data_dir
 from .widgets import format_hms, shorten, window_alive
 
 IDLE_HINT = "Başlamak için bir pencerede Enter'a basın"
+BLOCKED_HINT = "⚠ Yönetici penceresi: tuşlar algılanamıyor (tıkla: yönetici olarak aç)"
+SLEEP_GAP_SECONDS = 2  # Duvar saati bundan fazla ileri gittiyse bilgisayar uykudaydı
 
 
-class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
+class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
     def __init__(self, data_path=None):
         if data_path is None:
             # Normal açılış: AppData klasörü; eski sürümün dosyaları varsa oraya taşınır
@@ -57,7 +61,10 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         self.log_win = None
         self.settings_win = None
 
+        # Sayaç, saniye ekleyerek değil gerçek geçen süreyi ölçerek ilerler (bkz. counter)
+        self._warned = False
         self.counter = 0
+        self._input_blocked = False  # Ön plandaki yönetici penceresinin tuşları görülemiyor
         self.enter_count = 0
         self.is_running = False
         self.target_place = None     # Kilitlenilen yer: pencere + başlık + yazı kutusu
@@ -84,6 +91,29 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
 
     def run(self):
         self.root.mainloop()
+
+    @property
+    def counter(self):
+        """Son sıfırlamadan bu yana geçen süre (saniye)."""
+        return int(self._elapsed)
+
+    @counter.setter
+    def counter(self, value):
+        self._elapsed = float(value)
+        self._last_mono, self._last_wall = time.monotonic(), time.time()
+        if value < self.settings.warning_limit:
+            self._warned = False
+
+    def _seconds_since_last_tick(self):
+        """Gerçek geçen süre. Windows zamanlayıcısı tam 1 sn'de tetiklenmediği için
+        saniye saymak saatte ~30 sn eksik sayıyordu."""
+        now_mono, now_wall = time.monotonic(), time.time()
+        mono_dt, wall_dt = now_mono - self._last_mono, now_wall - self._last_wall
+        self._last_mono, self._last_wall = now_mono, now_wall
+        # Uyku/hazırda bekleme sonrası: duvar saati daha çok ilerlediyse o süre de sayılır
+        if wall_dt > mono_dt + SLEEP_GAP_SECONDS:
+            return wall_dt
+        return max(0.0, mono_dt)
 
     @property
     def target_hwnd(self):
@@ -307,6 +337,7 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
             fg="#ffaa00",
         )
         self.lbl_target.pack()
+        self.lbl_target.bind("<Button-1>", self._on_target_label_click)
 
     def _build_buttons(self):
         theme = self.theme
@@ -360,21 +391,14 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
                 event, *args = self._event_queue.get_nowait()
                 if event == "trigger":
                     self._process_trigger(*args)
-                # Uyarı pencereleri ayrı bir çağrıda açılır; böylece pencere
-                # açıkken kuyruk (tuş basışları) işlenmeye devam eder.
-                elif event == "show_warning":
-                    self.root.after(0, lambda a=args: messagebox.showwarning(*a))
-                elif event == "show_info":
-                    self.root.after(0, lambda a=args: messagebox.showinfo(*a))
             except Exception as e:
                 logging.warning(f"Queue poll error: {e}")
         self.root.after(QUEUE_POLL_INTERVAL_MS, self._poll_queue)
 
     def handle_enter(self, event):
-        # Bu fonksiyon keyboard kütüphanesinin kendi thread'inde çalışır.
-        # Tkinter thread-safe olmadığı için burada arayüze dokunulmaz;
-        # basış anındaki pencere alınıp ana thread'e iletilir.
-        # Basış anındaki pencere alınır; yazı kutusu bilgisi FocusReader thread'inde okunur.
+        # Bu fonksiyon keyboard kütüphanesinin kendi thread'inde çalışır. Tkinter
+        # thread-safe olmadığı için burada arayüze dokunulmaz: basış anındaki pencere
+        # alınır, yazı kutusu bilgisi FocusReader thread'inde okunup ana thread'e iletilir.
         hwnd, title = winutil.get_active_window()
         self._focus_reader.submit(hwnd, title, need_field=True)
 
@@ -391,7 +415,8 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         if not self.is_running and self.target_place is None:
             self.target_place = place
             self.is_running = True
-            self._show_target_label()
+            self.counter = 0
+            self._refresh_target_label()
             self.btn_pause.config(text="⏸")
             self.update_ui_state()
             return
@@ -403,6 +428,7 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
             if self.counter >= self.settings.warning_limit:
                 self.log_afk(self.counter)
             self.counter = 0
+            self.dismiss_toast("afk")
             self.enter_count += 1
             self.update_ui_state()
             self.update_stats()
@@ -412,32 +438,67 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         if self.target_hwnd is not None and self.counter >= self.settings.warning_limit:
             self.log_afk(self.counter)
             self.counter = 0
+            self.dismiss_toast("afk")
 
     def log_afk(self, seconds):
         self.afk_log.append(seconds, self.target_window)
         self.update_stats()
 
-    def _show_target_label(self):
-        self.lbl_target.config(text=f"Kilitli: {shorten(self.target_window or '')}", fg="#888")
+    def _refresh_target_label(self):
+        """Durum yazısı: yönetici penceresi uyarısı > kilitli yer > başlama ipucu."""
+        if self._input_blocked:
+            self.lbl_target.config(text=BLOCKED_HINT, fg="#ff6666", cursor="hand2")
+        elif self.target_place is not None:
+            self.lbl_target.config(text=f"Kilitli: {shorten(self.target_window or '')}", fg="#888", cursor="")
+        else:
+            self.lbl_target.config(text=IDLE_HINT, fg="#ffaa00", cursor="")
+
+    def _on_target_label_click(self, event=None):
+        if self._input_blocked:
+            self.restart_as_admin()
+
+    def restart_as_admin(self):
+        if not messagebox.askyesno(
+            "Yönetici olarak aç",
+            "Yönetici olarak çalışan pencerelerdeki tuşları görebilmek için sayaç "
+            "yönetici olarak yeniden başlatılsın mı?\n\nWindows izin isteyecek.",
+        ):
+            return
+        self._log_pending_afk()
+        self.save_settings()
+        winutil.release_single_instance_lock()
+        if winutil.relaunch_as_admin():
+            self.close()
+        else:
+            winutil.acquire_single_instance_lock()  # İzin verilmedi: bu kopya devam eder
+
+    def _check_input_blocked(self):
+        """Ön plandaki pencere yönetici olarak çalışıyorsa tuşları göremeyiz; uyar."""
+        foreground = winutil.foreground_window()
+        relevant = self.target_place is None or foreground == self.target_hwnd
+        blocked = relevant and winutil.input_blocked(foreground)
+        if blocked != self._input_blocked:
+            self._input_blocked = blocked
+            self._refresh_target_label()
 
     def update_clock(self):
+        elapsed = self._seconds_since_last_tick()
         self._check_break()
-        if self.is_running and not self.break_active:
-            self.counter += 1
+        self._check_input_blocked()
+        # Kilitli pencerenin tuşları görülemiyorsa sayma: yoksa her an yanlışlıkla AFK olur
+        if self.is_running and not self.break_active and not self._input_blocked:
+            self._elapsed += elapsed
             self.update_ui_state()
-            limit = self.settings.warning_limit
-            if self.counter >= limit:
+            if self.counter >= self.settings.warning_limit:
                 if self.settings.sound_enabled:
                     try:
                         self._beep_queue.put_nowait(True)
                     except queue.Full:
                         pass  # Önceki bip hâlâ çalıyor
-                if self.counter == limit:
-                    self._event_queue.put((
-                        "show_warning",
-                        "AFK!",
-                        "Masanızdan biraz uzaklaşmış gibi görünüyorsunuz!",
-                    ))
+                # Uykudan dönüşte sayaç limiti atlayabilir; uyarı bir kez verilir
+                if not self._warned:
+                    self._warned = True
+                    self.notify("AFK!", "Masanızdan biraz uzaklaşmış gibi görünüyorsunuz!", kind="afk")
         self.update_title_bar()
         self.root.after(CLOCK_TICK_INTERVAL_MS, self.update_clock)
 
@@ -457,14 +518,14 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
             self.break_active = True
             self.session_break_count += 1
             self.break_end_time = now + timedelta(minutes=self.break_duration_minutes)
-            self._event_queue.put(("show_info", "Mola", "Vakit geldi, keyifli bir mola dilerim!"))
+            self.notify("Mola", "Vakit geldi, keyifli bir mola dilerim!")
 
         if self.break_active and self.break_end_time and now >= self.break_end_time:
             self.break_active = False
             self.break_start_time = None
             self.counter = 0  # Moladan dönüş AFK sayılmasın
             self.update_ui_state()
-            self._event_queue.put(("show_info", "Mola", "Mola süreniz doldu, tekrar hoş geldiniz!"))
+            self.notify("Mola", "Mola süreniz doldu, tekrar hoş geldiniz!")
 
     def update_ui_state(self):
         if not self.is_running and self.target_hwnd is None:
@@ -542,8 +603,9 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
         self.is_running = False
         self.counter = 0
         self.enter_count = 0
+        self.dismiss_toast("afk")
         self.btn_pause.config(text="▶")
-        self.lbl_target.config(text=IDLE_HINT, fg="#ffaa00")
+        self._refresh_target_label()
         self.update_ui_state()
         self.update_stats()
 
@@ -569,8 +631,8 @@ class AfkTimerApp(ScalingMixin, SettingsWindowMixin, LogWindowMixin, BreakWindow
 
         self.update_ui_state()
         self.update_stats()
+        self._refresh_target_label()
         if self.target_hwnd is not None:
-            self._show_target_label()
             self.btn_pause.config(text="⏸" if self.is_running else "▶")
 
     def start_move(self, event):
