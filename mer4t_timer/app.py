@@ -26,6 +26,7 @@ from .notifier import NotifierMixin
 from .place import places_match
 from .scaling import ScalingMixin, window_size
 from .settings_window import SettingsWindowMixin
+from .smooth import BAR_STYLE, SmoothCounterMixin
 from .storage import AfkLog, Settings, prepare_data_dir
 from .tray import TrayIcon
 from .widgets import format_hms, shorten, window_alive
@@ -36,7 +37,8 @@ SAVE_DELAY_MS = 400
 SLEEP_GAP_SECONDS = 2  # Duvar saati bundan fazla ileri gittiyse bilgisayar uykudaydı
 
 
-class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
+class AfkTimerApp(ScalingMixin, SmoothCounterMixin, NotifierMixin, SettingsWindowMixin, LogWindowMixin,
+                  BreakWindowMixin):
     def __init__(self, data_path=None, tray=True):
         if data_path is None:
             # Normal açılış: AppData klasörü; eski sürümün dosyaları varsa oraya taşınır
@@ -103,6 +105,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             self.tray = TrayIcon(self.settings.app_name, ICON_PATH, self.toggle_visibility, self._tray_menu)
         self._poll_queue()
         self.update_clock()
+        self._animate()  # Çubuk ve renk geçişleri (~30 kare/sn)
 
     def run(self):
         self.root.mainloop()
@@ -358,12 +361,9 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             background=[("selected", theme["bg"])],
             foreground=[("selected", theme["accent_text"])],
         )
-        for color_name, color in (("green", theme["ok"]), ("yellow", theme["warn"]), ("red", theme["bad"])):
-            self.style.configure(
-                f"{color_name}.Horizontal.TProgressbar",
-                background=color,
-                troughcolor=theme["bar_trough"],
-            )
+        # Sayaç çubuğu: tek stil, rengi render_counter kademesiz değiştirir
+        self.style.configure(BAR_STYLE, background=theme["ok"], troughcolor=theme["bar_trough"])
+        self.reset_render_cache()
 
     # -----------------------------------------------------------------------
     # Ana pencere
@@ -450,7 +450,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             length=PROGRESS_BAR_LENGTH,
             mode="determinate",
             maximum=self.settings.warning_limit,
-            style="green.Horizontal.TProgressbar",
+            style=BAR_STYLE,
         )
         self.progress.pack(pady=4)
         self._register_scaled(self.progress, pack={"pady": 4}, config={"length": PROGRESS_BAR_LENGTH})
@@ -671,25 +671,8 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
             self.notify("Mola", "Mola süreniz doldu, tekrar hoş geldiniz!")
 
     def update_ui_state(self):
-        if not self.is_running and self.target_hwnd is None:
-            self.lbl_counter.config(text="ENTER")
-            return
-
-        limit = self.settings.warning_limit
-        self.lbl_counter.config(text=str(self.counter))
-        self.progress["maximum"] = limit
-        self.progress["value"] = min(self.counter, limit)
-
-        ratio = self.counter / limit
-        if ratio < 0.5:
-            color, bar_style = self.theme["ok"], "green.Horizontal.TProgressbar"
-        elif ratio < 0.8:
-            color, bar_style = self.theme["warn"], "yellow.Horizontal.TProgressbar"
-        else:
-            color, bar_style = self.theme["bad"], "red.Horizontal.TProgressbar"
-
-        self.lbl_counter.config(fg=color)
-        self.progress.config(style=bar_style)
+        # Çizim smooth.py'de: renk kademesiz geçer, çubuk akıcı dolar ve yumuşak boşalır
+        self.render_counter()
 
     def update_title_bar(self):
         if self.break_active and self.break_end_time:

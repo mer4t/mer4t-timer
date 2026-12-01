@@ -223,6 +223,71 @@ class ThemeTests(AppFeatureTestCase):
         self.assertEqual(s.current_theme, "dark")
 
 
+class SmoothCounterTests(AppFeatureTestCase):
+    def test_gradient_has_no_steps(self):
+        from mer4t_timer.config import THEMES
+        from mer4t_timer.smooth import blend, gradient_color
+        theme = THEMES["dark"]
+        self.assertEqual(gradient_color(theme, 0), theme["ok"])
+        self.assertEqual(gradient_color(theme, 0.3), theme["ok"])
+        self.assertEqual(gradient_color(theme, 0.85), theme["bad"])
+        self.assertEqual(gradient_color(theme, 1.5), theme["bad"])
+        self.assertEqual(blend("#000000", "#ffffff", 0.5), "#808080")
+        colors = {gradient_color(theme, i / 200) for i in range(201)}
+        self.assertGreater(len(colors), 50, "renk 3 basamak değil, kademesiz geçmeli")
+
+    def test_bar_fills_between_ticks(self):
+        self.lock()
+        self.app.counter = 10
+        self.app._last_mono -= 0.5  # Son saat tikinden bu yana yarım saniye geçti
+        self.app.render_counter()
+        self.assertAlmostEqual(float(self.app.progress.cget("value")), 10.5, delta=0.05)
+        self.assertEqual(self.app.lbl_counter.cget("text"), "10", "rakam tam saniyeyi gösterir")
+
+    def test_bar_drains_smoothly_on_reset(self):
+        self.lock()
+        self.app.counter = 40
+        self.app.render_counter()
+        self.lock()  # Aynı yerde Enter: sayaç sıfırlanır
+        self.app.render_counter()
+        value = float(self.app.progress.cget("value"))
+        self.assertTrue(0 < value < 40, f"çubuk birden sıfırlanmamalı (değer {value})")
+        for _ in range(40):
+            self.app.render_counter()
+        self.assertLess(float(self.app.progress.cget("value")), 0.2)
+        self.assertEqual(self.app.lbl_counter.cget("text"), "0")
+
+    def test_color_follows_bar(self):
+        from mer4t_timer.smooth import gradient_color
+        self.lock()
+        self.app.counter = 30  # Limit 50: oran 0.6
+        self.app._last_mono = __import__("time").monotonic()
+        self.app.render_counter()
+        expected = gradient_color(self.app.theme, float(self.app.progress.cget("value")) / 50)
+        self.assertEqual(self.app.lbl_counter.cget("fg"), expected)
+
+
+class ToastPositionTests(AppFeatureTestCase):
+    def test_afk_warning_is_centered_on_screen(self):
+        from mer4t_timer import winutil
+        self.app.notify("AFK!", "Masanızdan biraz uzaklaşmış gibi görünüyorsunuz!", kind="afk")
+        self.root.update()
+        toast = self.app._toast
+        left, top, right, bottom = winutil.monitor_work_area(int(self.root.wm_frame(), 16))
+        cx = toast.winfo_rootx() + toast.winfo_width() / 2
+        cy = toast.winfo_rooty() + toast.winfo_height() / 2
+        self.assertAlmostEqual(cx, (left + right) / 2, delta=3)
+        self.assertAlmostEqual(cy, (top + bottom) / 2, delta=3)
+
+    def test_break_toast_stays_next_to_counter(self):
+        self.root.geometry("+100+100")
+        self.root.update()
+        self.app.notify("Mola", "Vakit geldi", kind="info")
+        self.root.update()
+        self.assertEqual(self.app._toast.winfo_rootx(), self.root.winfo_rootx())
+        self.assertGreater(self.app._toast.winfo_rooty(), self.root.winfo_rooty())
+
+
 class TrayTests(AppFeatureTestCase):
     use_tray = True
 

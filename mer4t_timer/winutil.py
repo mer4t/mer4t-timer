@@ -73,6 +73,15 @@ def enable_dpi_awareness():
             pass
 
 
+def monitor_work_area(hwnd):
+    """Pencerenin bulunduğu monitörün görev çubuğu hariç alanı: (sol, üst, sağ, alt)."""
+    try:
+        monitor = win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST)
+        return tuple(win32api.GetMonitorInfo(monitor)["Work"])
+    except Exception:
+        return None
+
+
 def make_no_activate(hwnd):
     """Pencere gösterildiğinde ya da tıklandığında odağı (klavyeyi) almasın."""
     style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
