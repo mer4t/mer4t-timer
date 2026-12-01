@@ -57,12 +57,20 @@ THEMES = {
 }
 
 
-def app_dir():
-    """Ayar ve günlük dosyalarının tutulduğu klasör.
+APP_FOLDER_NAME = "mer4t-timer"
 
-    Program nereden açılırsa açılsın exe'nin (ya da main.py'nin) bulunduğu
-    klasör kullanılır.
+
+def data_dir():
+    """Ayar ve günlük dosyalarının tutulduğu klasör: %APPDATA%\\mer4t-timer.
+
+    Böylece exe'nin yanında dosya oluşmaz ve exe taşınsa da kayıtlar kaybolmaz.
     """
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(base, APP_FOLDER_NAME)
+
+
+def legacy_dir():
+    """Eski sürümlerin dosyaları tuttuğu yer: exe'nin (ya da main.py'nin) yanı."""
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

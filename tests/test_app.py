@@ -47,7 +47,7 @@ class AppTestCase(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-        self.app = app_module.AfkTimerApp(data_dir=self.dir)
+        self.app = app_module.AfkTimerApp(data_path=self.dir)
         self.app.settings.sound_enabled = False
         self.addCleanup(self.app.close)
         self.root = self.app.root
@@ -168,6 +168,11 @@ class WindowTests(AppTestCase):
         self.assertEqual(self.app.settings.current_theme, "light")
         self.assertTrue(self.app.log_win.winfo_exists())
         self.assertIsNot(self.app.log_win, old)
+
+    def test_open_data_folder(self):
+        with mock.patch("os.startfile", create=True) as startfile:
+            self.app._open_data_folder()
+        startfile.assert_called_once_with(self.dir)
 
     def test_drag_saves_only_on_release(self):
         class Event:

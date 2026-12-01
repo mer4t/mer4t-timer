@@ -5,10 +5,54 @@ import tempfile
 import unittest
 from datetime import datetime
 
+from unittest import mock
+
+from mer4t_timer import config
 from mer4t_timer.storage import (
-    AfkLog, Settings, daily_summary, filter_records, parse_line, record_years,
-    total_seconds,
+    AfkLog, Settings, daily_summary, filter_records, parse_line,
+    prepare_data_dir, record_years, total_seconds,
 )
+
+
+class DataDirTests(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.mkdtemp()
+        self.legacy = os.path.join(root, "exe_klasoru")
+        self.target = os.path.join(root, "AppData", "mer4t-timer")
+        os.makedirs(self.legacy)
+
+    def write(self, folder, name, text):
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def read(self, folder, name):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_data_dir_is_in_appdata(self):
+        with mock.patch.dict(os.environ, {"APPDATA": r"C:\Kullanici\AppData\Roaming"}):
+            self.assertEqual(config.data_dir(), os.path.join(r"C:\Kullanici\AppData\Roaming", "mer4t-timer"))
+
+    def test_old_files_are_moved_once(self):
+        self.write(self.legacy, "ayarlar.json", "{}")
+        self.write(self.legacy, "afk_kayitlari.txt", "eski kayıt\n")
+        moved = prepare_data_dir(self.target, self.legacy)
+        self.assertEqual(sorted(moved), ["afk_kayitlari.txt", "ayarlar.json"])
+        self.assertEqual(self.read(self.target, "afk_kayitlari.txt"), "eski kayıt\n")
+        self.assertEqual(os.listdir(self.legacy), [])
+        self.assertEqual(prepare_data_dir(self.target, self.legacy), [])
+
+    def test_existing_appdata_file_is_not_overwritten(self):
+        self.write(self.target, "afk_kayitlari.txt", "yeni\n")
+        self.write(self.legacy, "afk_kayitlari.txt", "eski\n")
+        self.assertEqual(prepare_data_dir(self.target, self.legacy), [])
+        self.assertEqual(self.read(self.target, "afk_kayitlari.txt"), "yeni\n")
+        self.assertEqual(self.read(self.legacy, "afk_kayitlari.txt"), "eski\n")
+
+    def test_nothing_to_move_just_creates_folder(self):
+        self.assertEqual(prepare_data_dir(self.target, self.legacy), [])
+        self.assertTrue(os.path.isdir(self.target))
 
 
 class ParseTests(unittest.TestCase):

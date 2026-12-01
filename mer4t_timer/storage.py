@@ -6,13 +6,35 @@ Günlük formatı: her satırda ``tarih|saat|saniye|pencere başlığı``.
 import json
 import logging
 import os
+import shutil
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 
 from .config import (
     ALPHA_MAX, ALPHA_MIN, APP_VERSION, DATE_FORMAT, LIMIT_MAX, LIMIT_MIN,
-    THEMES, TIME_FORMAT, WINDOW_DEFAULT_Y,
+    LOG_FILENAME, SETTINGS_FILENAME, THEMES, TIME_FORMAT, WINDOW_DEFAULT_Y,
 )
+
+
+def prepare_data_dir(target, legacy=None):
+    """Veri klasörünü oluşturur; eski sürümün exe yanındaki dosyalarını bir kez taşır.
+
+    Hedefte aynı isimde dosya varsa üzerine yazılmaz, eski dosya yerinde bırakılır.
+    Taşınan dosya adlarının listesini döndürür.
+    """
+    os.makedirs(target, exist_ok=True)
+    if legacy is None or os.path.normcase(os.path.abspath(legacy)) == os.path.normcase(os.path.abspath(target)):
+        return []
+    moved = []
+    for name in (SETTINGS_FILENAME, LOG_FILENAME):
+        src, dst = os.path.join(legacy, name), os.path.join(target, name)
+        if os.path.isfile(src) and not os.path.exists(dst):
+            try:
+                shutil.move(src, dst)
+                moved.append(name)
+            except OSError as e:
+                logging.warning(f"Could not move {src} to {dst}: {e}")
+    return moved
 
 
 def _clamp(value, low, high):

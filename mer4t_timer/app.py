@@ -16,22 +16,28 @@ from .config import (
     CLOCK_TICK_INTERVAL_MS, FONT, LOG_FILENAME, PROGRESS_BAR_LENGTH,
     PROGRESS_BAR_THICKNESS, QUEUE_POLL_INTERVAL_MS, SETTINGS_FILENAME, THEMES,
     WARNING_BEEP_DURATION, WARNING_BEEP_FREQ, WINDOW_DEFAULT_Y, WINDOW_HEIGHT,
-    WINDOW_WIDTH, app_dir,
+    WINDOW_WIDTH, data_dir, legacy_dir,
 )
 from .log_window import LogWindowMixin
 from .settings_window import SettingsWindowMixin
-from .storage import AfkLog, Settings
+from .storage import AfkLog, Settings, prepare_data_dir
 from .widgets import format_hms, shorten, window_alive
 
 IDLE_HINT = "Başlamak için bir pencerede Enter'a basın"
 
 
 class AfkTimerApp(SettingsWindowMixin, LogWindowMixin, BreakWindowMixin):
-    def __init__(self, data_dir=None):
-        data_dir = data_dir or app_dir()
-        self.settings_file = os.path.join(data_dir, SETTINGS_FILENAME)
+    def __init__(self, data_path=None):
+        if data_path is None:
+            # Normal açılış: AppData klasörü; eski sürümün dosyaları varsa oraya taşınır
+            data_path = data_dir()
+            prepare_data_dir(data_path, legacy_dir())
+        else:
+            prepare_data_dir(data_path)
+        self.data_path = data_path
+        self.settings_file = os.path.join(data_path, SETTINGS_FILENAME)
         self.settings = Settings.load(self.settings_file)
-        self.afk_log = AfkLog(os.path.join(data_dir, LOG_FILENAME))
+        self.afk_log = AfkLog(os.path.join(data_path, LOG_FILENAME))
 
         self.root = tk.Tk()
         self.root.title(self.settings.app_name)

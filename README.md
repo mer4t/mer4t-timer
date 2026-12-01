@@ -30,7 +30,7 @@ py -3.14 -m pip install pyinstaller
 py -3.14 -m PyInstaller --onefile --noconsole --name mer4t-timer main.py
 ```
 
-Exe, `dist` klasöründe oluşur. Ayar ve günlük dosyaları exe'nin yanında tutulur.
+Exe, `dist` klasöründe oluşur. Tek başına çalışır; yanında başka dosya gerekmez.
 
 ## Testler
 
@@ -56,7 +56,14 @@ Arayüz testleri programı geçici bir klasörde açar; gerçek ayar ve günlük
 
 ## Veriler
 
-Ayarlar `ayarlar.json`, AFK günlüğü `afk_kayitlari.txt` dosyasında tutulur (her satır: `tarih|saat|saniye|pencere`). Bu dosyalar kişiseldir ve depoya eklenmez. Eski sürümlerin dosyalarıyla uyumludur.
+Ayarlar ve AFK günlüğü `%APPDATA%\mer4t-timer` klasöründe tutulur (`C:\Users\<kullanıcı>\AppData\Roaming\mer4t-timer`):
+
+- `ayarlar.json`: ayarlar
+- `afk_kayitlari.txt`: AFK günlüğü (her satır: `tarih|saat|saniye|pencere`)
+
+Klasöre günlük penceresindeki **📁 Klasörü Aç** butonuyla ulaşılabilir. Exe nereye taşınırsa taşınsın kayıtlar korunur.
+
+Eski sürümler bu dosyaları exe'nin yanında tutuyordu. Yeni sürüm ilk açılışta exe'nin yanındaki dosyaları bu klasöre bir kez taşır; AppData'da zaten aynı isimde dosya varsa üzerine yazmaz.
 
 ## Geçmiş
 

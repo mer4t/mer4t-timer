@@ -1,6 +1,7 @@
 """AFK günlüğü penceresi: detay listesi ve günlük özet."""
 import csv
 import logging
+import os
 import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
@@ -147,6 +148,14 @@ class LogWindowMixin:
             bg="#1a4d6e", fg="white",
             font=(FONT, 9, "bold"),
             bd=0, pady=7,
+        ).pack(side="left", fill="x", expand=True, padx=4)
+
+        tk.Button(
+            btn_row, text="📁 Klasörü Aç",
+            command=self._open_data_folder,
+            bg="#444", fg="white",
+            font=(FONT, 9, "bold"),
+            bd=0, pady=7,
         ).pack(side="left", fill="x", expand=True, padx=(4, 0))
 
         return refresh_detail
@@ -162,6 +171,14 @@ class LogWindowMixin:
         for refresh in self._log_refreshers:
             refresh()
         messagebox.showinfo("Bilgi", "Kayıt geçmişiniz tertemiz edildi.")
+
+    def _open_data_folder(self):
+        """Ayar ve günlük dosyalarının bulunduğu klasörü Dosya Gezgini'nde açar."""
+        try:
+            os.startfile(self.data_path)
+        except OSError as e:
+            logging.warning(f"Could not open data folder: {e}")
+            messagebox.showerror("Hata", f"Klasör açılamadı:\n{self.data_path}")
 
     def _export_csv(self, detail_tree):
         rows = [detail_tree.item(row_id, "values") for row_id in detail_tree.get_children()]
