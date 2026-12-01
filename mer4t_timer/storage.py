@@ -83,6 +83,8 @@ class Settings:
     def validate(self):
         """Geçersiz değerleri varsayılana döndürür; bozuk ayar dosyası programı çökertmez."""
         default = Settings()
+        if self.current_theme == "purple":
+            self.current_theme = "dark"  # Ara sürümdeki "Mor Gece" artık Koyu tema
         if self.current_theme not in THEMES:
             self.current_theme = default.current_theme
         if self.lock_precision not in PRECISIONS:

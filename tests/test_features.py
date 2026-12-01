@@ -190,34 +190,37 @@ class ThemeTests(AppFeatureTestCase):
         keys = set(THEMES["dark"])
         for name, theme in THEMES.items():
             self.assertEqual(set(theme), keys, f"{name} temasında eksik/fazla renk")
-        self.assertEqual(set(THEME_LABELS), set(THEMES))
+        self.assertEqual(THEME_LABELS, {"dark": "Koyu", "light": "Açık"})
 
     def test_cycle_and_selector(self):
         self.assertEqual(self.app.settings.current_theme, "dark")
         self.app.toggle_theme()
         self.assertEqual(self.app.settings.current_theme, "light")
         self.app.toggle_theme()
-        self.assertEqual(self.app.settings.current_theme, "purple")
+        self.assertEqual(self.app.settings.current_theme, "dark")
         self.app.open_settings_window()
-        self.app.theme_var.set("dark")
+        self.app.theme_var.set("light")
         self.app.set_theme(self.app.theme_var.get())
         self.root.update()
-        self.assertEqual(self.app.settings.current_theme, "dark")
+        self.assertEqual(self.app.settings.current_theme, "light")
         self.assertTrue(self.app.settings_win.winfo_exists())
 
-    def test_purple_widgets_and_back(self):
-        default_trough = self.app.style.lookup("Vertical.TScrollbar", "troughcolor")
-        self.app.set_theme("purple")
-        self.app.show_afk_log_window()
-        self.app.open_break_window()
-        self.app.notify("AFK!", "deneme", kind="afk")
-        self.root.update()
-        self.assertEqual(self.app.main_frame.cget("bg"), "#2a2a48")
-        self.assertEqual(self.app.style.lookup("Vertical.TScrollbar", "troughcolor"), "#22223c")
-        self.app.set_theme("dark")
-        self.root.update()
-        self.assertEqual(self.app.style.lookup("Vertical.TScrollbar", "troughcolor"), default_trough)
-        self.assertEqual(self.app.main_frame.cget("bg"), "#1e1e1e")
+    def test_both_themes_style_every_window(self):
+        for name, bg, trough in (("light", "#ffffff", "#e6e6f0"), ("dark", "#2a2a48", "#22223c")):
+            self.app.set_theme(name)
+            self.app.show_afk_log_window()
+            self.app.open_break_window()
+            self.app.notify("AFK!", "deneme", kind="afk")
+            self.root.update()
+            self.assertEqual(self.app.main_frame.cget("bg"), bg)
+            self.assertEqual(self.app.log_win.cget("bg"), bg)
+            self.assertEqual(self.app.style.lookup("Vertical.TScrollbar", "troughcolor"), trough)
+
+    def test_old_purple_setting_becomes_dark(self):
+        from mer4t_timer.storage import Settings
+        s = Settings(current_theme="purple")
+        s.validate()
+        self.assertEqual(s.current_theme, "dark")
 
 
 class TrayTests(AppFeatureTestCase):

@@ -765,7 +765,7 @@ class AfkTimerApp(ScalingMixin, NotifierMixin, SettingsWindowMixin, LogWindowMix
         self.update_stats()
 
     def toggle_theme(self):
-        """Sıradaki temaya geçer (Koyu → Açık → Mor Gece → Koyu)."""
+        """Sıradaki temaya geçer (Koyu ↔ Açık)."""
         names = list(THEMES)
         self.set_theme(names[(names.index(self.settings.current_theme) + 1) % len(names)])
 

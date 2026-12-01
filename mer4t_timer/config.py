@@ -33,119 +33,100 @@ FONT = "Segoe UI"
 ACCENT = "#28a745"
 TITLE_DISPLAY_LIMIT = 25
 
-# Koyu ve açık temada ortak renkler (tema sözlüğü bunları ezebilir).
+# İki tema: Koyu (lacivert-mor) ve Açık (beyaz paneller). Aynı renk dili: mor vurgu,
+# camgöbeği, turuncu ve pembe-kırmızı yardımcı renkler.
 # Anahtarlar rengin işini anlatır: hangi tema olursa olsun aynı anahtar aynı işi yapar.
-_COMMON = {
-    "border": "#444",          # Ana pencere çerçevesi
-    "title_fg": "#aaa",        # Başlık çubuğundaki uygulama adı, pencere başlıkları
-    "muted": "#888",           # İkincil yazılar
-    "faint": "#666",           # İpuçları, açıklamalar
-    "separator": "#333",       # Ayraç çizgileri
-    "hint": "#ffaa00",         # "Başlamak için..." yazısı
-    "accent": "#28a745",       # Bölüm başlıkları, ana eylem butonu
-    "accent_text": "#00cc44",  # Seçili sekme, başarı yazıları
-    "ok": "#00FF00",           # Sayaç: limitin yarısından az
-    "warn": "#FFFF00",         # Sayaç: limite yaklaşıyor
-    "bad": "#FF0000",          # Sayaç: limit aşıldı
-    "warn_text": "#ffbb00",    # Planlanmış mola, tuş bekleniyor
-    "danger": "#ff6666",       # Hata yazıları, yönetici uyarısı
-    "danger_strong": "#ff4444",  # Kapat butonu üzerine gelince, AFK bildirimi çerçevesi
-    "danger_bg": "#770000",    # Günlüğü temizle
-    "danger_soft_bg": "#550000",  # Molayı iptal et
-    "info_bg": "#1a4d6e",      # CSV'ye aktar
-    "neutral_btn": "#444",     # Hepsini göster, klasörü aç
-    "listen_bg": "#1a4d1a",    # Tuş dinlenirken buton
-    "card_active": "#1a2e1a",  # Mola kartı: aktif
-    "card_planned": "#2e2a1a",  # Mola kartı: planlandı
-    "card_idle": "#252525",    # Mola kartı: mola yok
-    "combo_field": "white",
-    "combo_fg": "black",
-    "combo_bg": "#ccc",
-    "slider_trough": None,     # None: Windows'un varsayılanı
-    "scrollbar_bg": None,      # None: Windows'un varsayılanı
-}
-
 THEMES = {
     "dark": {
-        **_COMMON,
-        "bg": "#1e1e1e",
-        "fg": "#ffffff",
-        "btn": "#333333",
-        "bar_trough": "#333",
-        "tree_bg": "#2a2a2a",
-        "tree_fg": "#ffffff",
-        "tree_sel": "#444444",
-        "tree_alt": "#222222",
-        "today_bg": "#1a3a1a",
-        "today_fg": "#00cc44",
-        # Grafik: çubuk rengi koyu yüzeye göre doğrulandı (açıklık bandı + 3:1 kontrast)
-        "chart_bar": "#00b33c",
-        "chart_grid": "#333333",
-        "chart_text": "#aaaaaa",
-    },
-    "light": {
-        **_COMMON,
-        "bg": "#f0f0f0",
-        "fg": "#2c2c2c",
-        "btn": "#e0e0e0",
-        "bar_trough": "#ccc",
-        "tree_bg": "#ffffff",
-        "tree_fg": "#000000",
-        "tree_sel": "#d0d0d0",
-        "tree_alt": "#f9f9f9",
-        "today_bg": "#d4f5dc",
-        "today_fg": "#006622",
-        "chart_bar": "#1a8a3a",
-        "chart_grid": "#d8d8d8",
-        "chart_text": "#555555",
-    },
-    # Lacivert-mor zemin, mor vurgu, camgöbeği/turuncu/pembe yardımcı renkler
-    "purple": {
-        "bg": "#2a2a48",
-        "fg": "#e9e9f5",
-        "btn": "#383862",
-        "bar_trough": "#22223c",
-        "tree_bg": "#22223c",
+        "bg": "#2a2a48",            # Pencere/panel zemini
+        "fg": "#e9e9f5",            # Ana yazı
+        "btn": "#383862",           # Butonlar, başlık çubuğu
+        "border": "#4a4a78",        # Ana pencere çerçevesi
+        "title_fg": "#c9c9f0",      # Başlık çubuğundaki uygulama adı
+        "muted": "#9a9ac0",         # İkincil yazılar
+        "faint": "#7f7fa6",         # İpuçları, açıklamalar
+        "separator": "#3d3d66",     # Ayraç çizgileri
+        "hint": "#ffa53a",          # "Başlamak için..." yazısı
+        "accent": "#7b61ff",        # Bölüm başlıkları, ana eylem butonu
+        "accent_text": "#00c2ff",   # Seçili sekme, başarı yazıları
+        "ok": "#20c997",            # Sayaç: limitin yarısından az
+        "warn": "#ffb020",          # Sayaç: limite yaklaşıyor
+        "bad": "#ff4d6d",           # Sayaç: limit aşıldı
+        "warn_text": "#ffa53a",     # Planlanmış mola, tuş bekleniyor
+        "danger": "#ff5c7a",        # Hata yazıları, yönetici uyarısı
+        "danger_strong": "#ff3b5c",  # Kapat butonu üzerine gelince, AFK bildirimi çerçevesi
+        "danger_bg": "#5c2340",     # Günlüğü temizle
+        "danger_soft_bg": "#4a1f3a",  # Molayı iptal et
+        "info_bg": "#1e6a93",       # CSV'ye aktar
+        "neutral_btn": "#3d3d66",   # Hepsini göster, klasörü aç
+        "listen_bg": "#1e6a93",     # Tuş dinlenirken buton
+        "card_active": "#1d3a42",   # Mola kartı: aktif
+        "card_planned": "#3f3424",  # Mola kartı: planlandı
+        "card_idle": "#30305a",     # Mola kartı: mola yok
+        "bar_trough": "#22223c",    # İlerleme çubuğu ve kaydırma çubuğu oluğu
+        "tree_bg": "#22223c",       # Tablolar
         "tree_fg": "#e9e9f5",
         "tree_sel": "#4b3fa0",
         "tree_alt": "#27274a",
-        "today_bg": "#2f2a5c",
+        "today_bg": "#2f2a5c",      # Günlük özette bugünün satırı
         "today_fg": "#00c2ff",
-        # Grafik çubuğu bu yüzeye göre doğrulandı (açıklık bandı + 3:1 kontrast)
-        "chart_bar": "#7b61ff",
-        "chart_grid": "#3d3d66",
-        "chart_text": "#9a9ac0",
-        "border": "#4a4a78",
-        "title_fg": "#c9c9f0",
-        "muted": "#9a9ac0",
-        "faint": "#7f7fa6",
-        "separator": "#3d3d66",
-        "hint": "#ffa53a",
-        "accent": "#7b61ff",
-        "accent_text": "#00c2ff",
-        "ok": "#20c997",
-        "warn": "#ffb020",
-        "bad": "#ff4d6d",
-        "warn_text": "#ffa53a",
-        "danger": "#ff5c7a",
-        "danger_strong": "#ff3b5c",
-        "danger_bg": "#5c2340",
-        "danger_soft_bg": "#4a1f3a",
-        "info_bg": "#1e6a93",
-        "neutral_btn": "#3d3d66",
-        "listen_bg": "#1e6a93",
-        "card_active": "#1d3a42",
-        "card_planned": "#3f3424",
-        "card_idle": "#30305a",
-        "combo_field": "#22223c",
+        "combo_field": "#22223c",   # Açılır kutular
         "combo_fg": "#e9e9f5",
         "combo_bg": "#383862",
         "slider_trough": "#22223c",
         "scrollbar_bg": "#383862",
+        # Grafik çubuğu bu yüzeye göre doğrulandı (açıklık bandı + 3:1 kontrast)
+        "chart_bar": "#7b61ff",
+        "chart_grid": "#3d3d66",
+        "chart_text": "#9a9ac0",
+    },
+    "light": {
+        "bg": "#ffffff",
+        "fg": "#2b2b3a",
+        "btn": "#f0f0f7",
+        "border": "#dcdce8",
+        "title_fg": "#5a5a70",
+        "muted": "#6b6b80",
+        "faint": "#7c7c94",
+        "separator": "#e6e6ef",
+        # Beyaz zeminde küçük yazılar okunsun diye turuncu/camgöbeği/kırmızının koyu tonları
+        "hint": "#ad5800",
+        "accent": "#6f5bf0",
+        "accent_text": "#0a7f9e",
+        "ok": "#12b886",
+        "warn": "#f59f00",
+        "bad": "#e5384f",
+        "warn_text": "#ad5800",
+        "danger": "#c92a42",
+        "danger_strong": "#e5384f",
+        "danger_bg": "#c92a42",
+        "danger_soft_bg": "#fde4ea",
+        "info_bg": "#0a7f9e",
+        "neutral_btn": "#6b6b80",
+        "listen_bg": "#d8f3fb",
+        "card_active": "#e3f8ef",
+        "card_planned": "#fff3e0",
+        "card_idle": "#f4f4f8",
+        "bar_trough": "#e6e6f0",
+        "tree_bg": "#ffffff",
+        "tree_fg": "#2b2b3a",
+        "tree_sel": "#e2ddff",
+        "tree_alt": "#f7f7fb",
+        "today_bg": "#d8f3fb",
+        "today_fg": "#0a6b85",
+        "combo_field": "#ffffff",
+        "combo_fg": "#2b2b3a",
+        "combo_bg": "#f0f0f7",
+        "slider_trough": "#e6e6f0",
+        "scrollbar_bg": "#dcdce8",
+        # Grafik çubuğu beyaz yüzeye göre doğrulandı
+        "chart_bar": "#6f5bf0",
+        "chart_grid": "#e6e6ef",
+        "chart_text": "#6b6b80",
     },
 }
 
-THEME_LABELS = {"dark": "Koyu", "light": "Açık", "purple": "Mor Gece"}
+THEME_LABELS = {"dark": "Koyu", "light": "Açık"}
 
 
 APP_FOLDER_NAME = "mer4t-timer"
