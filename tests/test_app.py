@@ -343,10 +343,25 @@ class SmallScreenTests(AppTestCase):
         hint = self.app.lbl_key_hint
         self.assertLessEqual(hint.winfo_rooty() + hint.winfo_height(), win.winfo_rooty() + win.winfo_height())
 
-    def test_no_scrollbar_on_large_screen(self):
-        win = self.open_settings_on_screen(1440)
-        scrollbars = [w for w in win.winfo_children() if w.winfo_class() == "TScrollbar"]
-        self.assertFalse(scrollbars and scrollbars[0].winfo_ismapped())
+    def test_scrollbar_only_when_content_does_not_fit(self):
+        # Gerçek ekran boyutundan bağımsız: sabit boyutlu pencerede içerik sığarken/sığmazken
+        import tkinter as tk
+        from mer4t_timer.widgets import scrollable_area
+        win = tk.Toplevel(self.root)
+        win.geometry("300x400")
+        body = scrollable_area(win, "#ffffff")
+        filler = tk.Frame(body, height=200, width=100)
+        filler.pack()
+        self.root.update()
+        scrollbar = [w for w in win.winfo_children() if w.winfo_class() == "TScrollbar"][0]
+        self.assertFalse(scrollbar.winfo_ismapped(), "içerik sığıyorsa kaydırma çubuğu olmamalı")
+        filler.configure(height=900)
+        self.root.update()
+        self.assertTrue(scrollbar.winfo_ismapped(), "içerik sığmıyorsa kaydırma çubuğu görünmeli")
+        filler.configure(height=200)
+        self.root.update()
+        self.assertFalse(scrollbar.winfo_ismapped(), "içerik küçülünce kaydırma çubuğu gizlenmeli")
+        win.destroy()
 
 
 class InstantSettingsTests(AppTestCase):
